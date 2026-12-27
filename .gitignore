@@ -1,0 +1,45 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Frontend - React / Node.js
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+npm-debug.log*
+
+# Backend - Python / FastAPI
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+.pytest_cache/
+
+# Database and vector storage
+*.db
+*.sqlite
+*.sqlite3
+chroma_db/
+chroma_data/
+
+# Logs and temporary files
+*.log
+tmp/
+temp/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Private data
+private_data/
+uploads/
