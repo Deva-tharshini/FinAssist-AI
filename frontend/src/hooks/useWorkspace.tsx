@@ -64,7 +64,18 @@ function loadProfile(): AgentProfile {
       name,
       initials: computeInitials(name),
       role: parsed.role?.trim() || DEMO_AGENT.role,
+      organizationName:
+        parsed.organizationName?.trim() || DEMO_AGENT.organizationName,
+      registrationDetails:
+        parsed.registrationDetails?.trim() || DEMO_AGENT.registrationDetails,
+      areasOfService:
+        Array.isArray(parsed.areasOfService) && parsed.areasOfService.length > 0
+          ? parsed.areasOfService
+          : DEMO_AGENT.areasOfService,
       branch: parsed.branch?.trim() || DEMO_AGENT.branch,
+      preferredCommunicationLanguage:
+        parsed.preferredCommunicationLanguage ||
+        DEMO_AGENT.preferredCommunicationLanguage,
       supportedLanguages:
         Array.isArray(parsed.supportedLanguages) && parsed.supportedLanguages.length > 0
           ? parsed.supportedLanguages
@@ -80,7 +91,17 @@ interface WorkspaceContextValue {
   agent: AgentProfile;
   preferences: WorkspacePreferences;
   updateProfile: (
-    updates: Pick<AgentProfile, 'name' | 'role' | 'branch' | 'supportedLanguages'>,
+    updates: Pick<
+      AgentProfile,
+      | 'name'
+      | 'role'
+      | 'organizationName'
+      | 'registrationDetails'
+      | 'areasOfService'
+      | 'branch'
+      | 'preferredCommunicationLanguage'
+      | 'supportedLanguages'
+    >,
   ) => void;
   updatePreferences: (updates: Partial<WorkspacePreferences>) => void;
   resetPreferences: () => void;
@@ -99,7 +120,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const safeProfile = {
         name: agent.name,
         role: agent.role,
+        organizationName: agent.organizationName,
+        registrationDetails: agent.registrationDetails,
+        areasOfService: agent.areasOfService,
         branch: agent.branch,
+        preferredCommunicationLanguage: agent.preferredCommunicationLanguage,
         supportedLanguages: agent.supportedLanguages,
       };
       window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(safeProfile));
@@ -117,14 +142,37 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [preferences]);
 
   const updateProfile = useCallback(
-    (updates: Pick<AgentProfile, 'name' | 'role' | 'branch' | 'supportedLanguages'>) => {
+    (
+      updates: Pick<
+        AgentProfile,
+        | 'name'
+        | 'role'
+        | 'organizationName'
+        | 'registrationDetails'
+        | 'areasOfService'
+        | 'branch'
+        | 'preferredCommunicationLanguage'
+        | 'supportedLanguages'
+      >,
+    ) => {
       const cleanName = updates.name.trim() || DEMO_AGENT.name;
       setAgent((prev) => ({
         ...prev,
         name: cleanName,
         initials: computeInitials(cleanName),
         role: updates.role.trim() || DEMO_AGENT.role,
+        organizationName:
+          updates.organizationName.trim() || DEMO_AGENT.organizationName,
+        registrationDetails:
+          updates.registrationDetails.trim() || DEMO_AGENT.registrationDetails,
+        areasOfService:
+          updates.areasOfService.length > 0
+            ? updates.areasOfService
+            : DEMO_AGENT.areasOfService,
         branch: updates.branch.trim() || DEMO_AGENT.branch,
+        preferredCommunicationLanguage:
+          updates.preferredCommunicationLanguage ||
+          DEMO_AGENT.preferredCommunicationLanguage,
         supportedLanguages:
           updates.supportedLanguages.length > 0
             ? updates.supportedLanguages

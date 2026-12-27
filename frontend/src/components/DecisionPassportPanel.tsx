@@ -19,7 +19,7 @@ function getOutcomeIcon(outcome: 'passed' | 'flagged' | 'blocked') {
   if (outcome === 'passed') {
     return (
       <CheckCircle2
-        size={14}
+        size={15}
         strokeWidth={2}
         color="var(--color-teal-dark)"
         aria-hidden="true"
@@ -29,7 +29,7 @@ function getOutcomeIcon(outcome: 'passed' | 'flagged' | 'blocked') {
   if (outcome === 'flagged') {
     return (
       <AlertTriangle
-        size={14}
+        size={15}
         strokeWidth={2}
         color="var(--color-amber-dark)"
         aria-hidden="true"
@@ -38,7 +38,7 @@ function getOutcomeIcon(outcome: 'passed' | 'flagged' | 'blocked') {
   }
   return (
     <ShieldBan
-      size={14}
+      size={15}
       strokeWidth={2}
       color="var(--color-danger-dark)"
       aria-hidden="true"
@@ -62,13 +62,13 @@ export function DecisionPassportPanel({
         onClick={onToggle}
       >
         <span className="passport__toggle-left">
-          <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" />
-          <span>Decision Passport (Synthetic)</span>
+          <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+          <span>Decision Passport (Mock Check)</span>
         </span>
         {isExpanded ? (
-          <ChevronUp size={15} strokeWidth={2} aria-hidden="true" />
+          <ChevronUp size={16} strokeWidth={2} aria-hidden="true" />
         ) : (
-          <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
+          <ChevronDown size={16} strokeWidth={2} aria-hidden="true" />
         )}
       </button>
 
@@ -90,7 +90,7 @@ export function DecisionPassportPanel({
 
           {passport.matchedRules.length > 0 && (
             <div className="passport__meta-row">
-              <span className="passport__meta-label">Rules referenced</span>
+              <span className="passport__meta-label">Sample rules referenced</span>
               <div className="passport__rule-list">
                 {passport.matchedRules.map((rule) => (
                   <code key={rule} className="passport__rule-code">
@@ -104,7 +104,9 @@ export function DecisionPassportPanel({
           <p className="passport__recommendation">
             <strong>Recommendation:</strong> {passport.reviewRecommendation}
           </p>
-          <p className="passport__disclaimer">{passport.dataSourceNotice}</p>
+          <p className="passport__disclaimer">
+            Simulated check only — not actual regulatory compliance or evidence verification.
+          </p>
         </div>
       )}
     </div>

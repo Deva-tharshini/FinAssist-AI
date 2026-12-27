@@ -5,7 +5,7 @@
 
 export type SafetyStatus = 'verified' | 'needs_review' | 'blocked';
 
-export type PriorityLevel = 'high' | 'medium' | 'low';
+export type PriorityLevel = 'high' | 'medium' | 'low' | 'unscheduled';
 
 export type SupportedLanguage = 'English' | 'Tamil' | 'Hindi' | 'Telugu' | 'Kannada';
 
@@ -23,13 +23,29 @@ export type ActivityCategory =
   | 'follow_up_completed'
   | 'safety_check';
 
+/**
+ * Reusable structure for fictional associated financial institutions.
+ * Prepared for a future Partners & Products module without implying real partnerships.
+ */
+export interface PartnerInstitutionRef {
+  id: string;
+  name: string;
+  category: 'Mutual Funds' | 'Insurance' | 'Retirement' | 'Banking Services';
+  isSyntheticDemo: true;
+}
+
 export interface AgentProfile {
   id: string;
   name: string;
   initials: string;
   role: string;
+  organizationName: string;
+  registrationDetails: string;
+  areasOfService: string[];
+  associatedInstitutions: PartnerInstitutionRef[];
   branch: string;
   email: string;
+  preferredCommunicationLanguage: SupportedLanguage;
   supportedLanguages: SupportedLanguage[];
   isDemoUser: boolean;
 }
@@ -55,11 +71,16 @@ export interface FollowUpItem {
   clientName: string;
   title: string;
   category: FollowUpCategory;
-  dueDateIso: string;
+  /** Optional ISO date string (YYYY-MM-DD). Missing date yields 'unscheduled' priority. */
+  dueDateIso?: string;
   dueLabel: string;
+  /** Legacy fallback; displayed priority is always computed dynamically by taskPriorityService. */
   priority: PriorityLevel;
   preferredLanguage: SupportedLanguage;
   isInsuranceRenewal?: boolean;
+  isCompleted?: boolean;
+  /** Explicit critical coverage or compliance trigger elevating task to High priority. */
+  criticalReason?: string;
 }
 
 export interface ClientActivityItem {

@@ -7,6 +7,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { getPendingTasksWithPriority } from '../services/taskPriorityService';
 import type { FollowUpCategory, FollowUpItem } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
@@ -51,7 +52,8 @@ function getCategoryStyle(category: FollowUpCategory) {
 }
 
 export function FollowUpList({ items, maxItems = 3 }: FollowUpListProps) {
-  const visibleItems = items.slice(0, maxItems);
+  const rankedPending = getPendingTasksWithPriority(items);
+  const visibleItems = rankedPending.slice(0, maxItems);
 
   return (
     <section className="card" aria-labelledby="upcoming-tasks-heading">
@@ -61,8 +63,8 @@ export function FollowUpList({ items, maxItems = 3 }: FollowUpListProps) {
             Upcoming Tasks
           </h2>
           <p className="card__subtitle">
-            Follow-ups and insurance renewals (showing {visibleItems.length} of{' '}
-            {items.length})
+            Pending follow-ups &amp; renewals ranked by deadline (showing{' '}
+            {visibleItems.length} of {rankedPending.length})
           </p>
         </div>
         <Link to="/follow-ups" className="card__action-link">
@@ -73,17 +75,11 @@ export function FollowUpList({ items, maxItems = 3 }: FollowUpListProps) {
 
       <div className="card__body">
         {visibleItems.length === 0 ? (
-          <p className="empty-inline-note">No upcoming tasks scheduled.</p>
+          <p className="empty-inline-note">No pending tasks scheduled.</p>
         ) : (
           <ul className="item-list">
             {visibleItems.map((item) => {
               const cat = getCategoryStyle(item.category);
-              const priorityLabel =
-                item.priority === 'high'
-                  ? 'High'
-                  : item.priority === 'medium'
-                    ? 'Medium'
-                    : 'Low';
 
               return (
                 <li key={item.id} className="item-row">
@@ -99,11 +95,17 @@ export function FollowUpList({ items, maxItems = 3 }: FollowUpListProps) {
                       <p className="item-row__subtitle">
                         {item.clientName} · {cat.label} · {item.preferredLanguage}
                       </p>
+                      <p className="item-row__priority-reason">{item.computed.reason}</p>
                     </div>
                   </div>
                   <div className="item-row__aside">
-                    <span className="item-row__due tabular-nums">{item.dueLabel}</span>
-                    <StatusBadge variant={item.priority} label={priorityLabel} />
+                    <span className="item-row__due tabular-nums">
+                      {item.computed.dueLabel}
+                    </span>
+                    <StatusBadge
+                      variant={item.computed.priority}
+                      label={item.computed.label}
+                    />
                   </div>
                 </li>
               );

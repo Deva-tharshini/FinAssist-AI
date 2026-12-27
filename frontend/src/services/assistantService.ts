@@ -1,16 +1,18 @@
 import { INITIAL_CONVERSATIONS } from '../data/mockAssistant';
 import type {
   AssistantMessage,
+  AssistantMode,
   AssistantService,
   ChatConversation,
   ChatLanguage,
+  ClientChatContextSnapshot,
   SendMessageRequest,
 } from '../types/assistant';
 
 /*
  * Mock AI Assistant service layer.
- * Simulates latency and returns clearly labelled synthetic responses,
- * RAG citations, Safety Firewall statuses, and Decision Passports.
+ * Enforces strict separation between General Assistant (no client data)
+ * and Client Assistant (only the explicitly passed client context snapshot).
  *
  * Replace this implementation with FastAPI endpoints once backend
  * contracts for Gemini, Sarvam AI, RAG, and Safety Firewall are agreed.
@@ -42,34 +44,60 @@ function nowTimeLabel(): string {
   });
 }
 
-function buildBlockedReply(language: ChatLanguage, clientContextId: string | null): AssistantMessage {
+function makeMessageId(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function buildContextHeader(
+  mode: AssistantMode,
+  language: ChatLanguage,
+  client: ClientChatContextSnapshot | null,
+): string {
+  if (mode !== 'client' || !client) return '';
+
+  const goalsText =
+    client.goals.length > 0 ? client.goals.join(', ') : 'No goals recorded yet';
+
+  if (language === 'Tamil') {
+    return `[மாதிரி வாடிக்கையாளர் பின்னணி: ${client.name} | ரிஸ்க்: ${client.riskProfile} | காலம்: ${client.investmentHorizon} | இலக்குகள்: ${goalsText}]\n\n`;
+  }
+  if (language === 'Hindi') {
+    return `[मॉक क्लाइंट संदर्भ: ${client.name} | जोखिम: ${client.riskProfile} | अवधि: ${client.investmentHorizon} | लक्ष्य: ${goalsText}]\n\n`;
+  }
+  return `[Client context: ${client.name} · Risk: ${client.riskProfile} · Horizon: ${client.investmentHorizon} · Goals: ${goalsText}]\n\n`;
+}
+
+function buildBlockedReply(
+  mode: AssistantMode,
+  language: ChatLanguage,
+  client: ClientChatContextSnapshot | null,
+): AssistantMessage {
+  const prefix = buildContextHeader(mode, language, client);
   const contentByLang: Record<ChatLanguage, string> = {
-    English:
-      'Blocked by synthetic Safety Firewall preview: statements guaranteeing fixed returns on market-linked mutual funds cannot be shared with clients.',
-    Tamil:
-      'மாதிரி பாதுகாப்பு சரிபார்ப்பில் தடுக்கப்பட்டது: சந்தையுடன் இணைந்த மியூச்சுவல் ஃபண்டுகளில் உறுதியான வருமானம் என வாக்குறுதி அளிக்க முடியாது.',
-    Hindi:
-      'सिंथेटिक सुरक्षा जाँच द्वारा अवरुद्ध: बाज़ार से जुड़े म्यूचुअल फंड में निश्चित रिटर्न का वादा करना उचित नहीं है।',
+    English: `${prefix}Blocked by synthetic Safety Firewall preview: statements guaranteeing fixed returns on market-linked mutual funds cannot be shared with clients regardless of risk profile.`,
+    Tamil: `${prefix}மாதிரி பாதுகாப்பு சரிபார்ப்பில் தடுக்கப்பட்டது: சந்தையுடன் இணைந்த மியூச்சுவல் ஃபண்டுகளில் உறுதியான வருமானம் என வாக்குறுதி அளிக்க முடியாது.`,
+    Hindi: `${prefix}सिंथेटिक सुरक्षा जाँच द्वारा अवरुद्ध: बाज़ार से जुड़े म्यूचुअल फंड में निश्चित रिटर्न का वादा करना उचित नहीं है।`,
   };
 
   const saferByLang: Record<ChatLanguage, string> = {
     English:
-      'Equity mutual fund returns depend on market performance and are not assured. We can review historical data solely as past context while matching risk to your investment horizon.',
+      'Equity mutual fund returns depend on market performance and are not assured. We can review historical data solely as past context while matching risk to the investment horizon.',
     Tamil:
       'ஈக்விட்டி மியூச்சுவல் ஃபண்ட் வருமானம் சந்தை நிலவரத்தைப் பொறுத்து மாறும்; உறுதிப்படுத்தப்படவில்லை. முதலீட்டு கால அளவிற்கு ஏற்ப ரிஸ்க் நிலையை மதிப்பீடு செய்யலாம்.',
     Hindi:
-      'इक्विटी म्यूचुअल फंड का रिटर्न बाज़ार की स्थिति पर निर्भर करता है और निश्चित नहीं होता। हम आपके निवेश समय-सीमा के अनुसार जोखिम स्तर की समीक्षा कर सकते हैं।',
+      'इक्विटी म्यूचुअल फंड का रिटर्न बाज़ार की स्थिति पर निर्भर करता है और निश्चित नहीं होता। हम निवेश समय-सीमा के अनुसार जोखिम स्तर की समीक्षा कर सकते हैं।',
   };
 
   return {
-    id: `msg-${Date.now()}`,
+    id: makeMessageId('msg'),
     role: 'assistant',
     content: contentByLang[language],
     language,
+    mode,
     timestampIso: new Date().toISOString(),
     timestampLabel: nowTimeLabel(),
     isSyntheticMock: true,
-    clientContextId: clientContextId ?? undefined,
+    clientContextId: mode === 'client' ? client?.id : undefined,
     safetyStatus: 'blocked',
     saferAlternative: saferByLang[language],
     citations: [
@@ -92,39 +120,45 @@ function buildBlockedReply(language: ChatLanguage, clientContextId: string | nul
           note: 'Matched synthetic guarantee phrase rule.',
         },
         {
-          name: 'Safer alternative generator',
+          name: mode === 'client' ? 'Client isolation check' : 'General-mode isolation check',
           outcome: 'passed',
-          note: 'Prepared neutral risk-aware alternative phrasing.',
+          note:
+            mode === 'client' && client
+              ? `Scoped strictly to ${client.name} (${client.id.toUpperCase()}).`
+              : 'No client information included in general mode.',
         },
       ],
       matchedRules: ['No-Guarantee-On-Equity-v1'],
       reviewRecommendation:
         'Share the safer alternative wording instead of the original claim.',
       dataSourceNotice:
-        'Mock response only — no real AI model or safety firewall executed.',
+        'Mock response only — no real AI model, translation, or safety firewall executed.',
     },
   };
 }
 
-function buildRenewalReply(language: ChatLanguage, clientContextId: string | null): AssistantMessage {
+function buildRenewalReply(
+  mode: AssistantMode,
+  language: ChatLanguage,
+  client: ClientChatContextSnapshot | null,
+): AssistantMessage {
+  const prefix = buildContextHeader(mode, language, client);
   const contentByLang: Record<ChatLanguage, string> = {
-    English:
-      'Before discussing an insurance renewal, confirm: (1) policy expiry and grace-period dates, (2) sum assured adequacy, (3) nominee details, and (4) any waiting-period or rider exclusions in the policy schedule.\n\n(Synthetic preview response — verify against official insurer documents.)',
-    Tamil:
-      'இன்சூரன்ஸ் புதுப்பிப்பு முன் சரிபார்க்க வேண்டியவை: (1) காலாவதி மற்றும் கிரேஸ் பீரியட் தேதிகள், (2) காப்பீட்டுத் தொகை, (3) நாமினி விவரங்கள், (4) ரைடர் விலக்குகள் மற்றும் காத்திருப்பு கால விதிகள்.\n\n(மாதிரி பதில் — அதிகாரப்பூர்வ பாலிசி ஆவணத்துடன் உறுதிப்படுத்தவும்.)',
-    Hindi:
-      'बीमा नवीनीकरण से पहले जांचें: (1) समाप्ति और ग्रेस पीरियड की तिथियाँ, (2) बीमित राशि की पर्याप्तता, (3) नॉमिनी विवरण, और (4) राइडर एक्सक्लूज़न व प्रतीक्षा अवधि की शर्तें।\n\n(सिंथेटिक पूर्वावलोकन — आधिकारिक पॉलिसी दस्तावेज़ से पुष्टि करें।)',
+    English: `${prefix}Before discussing an insurance renewal, confirm: (1) policy expiry and grace-period dates, (2) sum assured adequacy, (3) nominee details, and (4) any waiting-period or rider exclusions in the policy schedule.\n\n(Synthetic mock response — verify against official insurer documents.)`,
+    Tamil: `${prefix}இன்சூரன்ஸ் புதுப்பிப்பு முன் சரிபார்க்க வேண்டியவை: (1) காலாவதி மற்றும் கிரேஸ் பீரியட் தேதிகள், (2) காப்பீட்டுத் தொகை, (3) நாமினி விவரங்கள், (4) ரைடர் விலக்குகள் மற்றும் காத்திருப்பு கால விதிகள்.\n\n(மாதிரி பதில் — உண்மையான AI மொழிபெயர்ப்பு அல்ல.)`,
+    Hindi: `${prefix}बीमा नवीनीकरण से पहले जांचें: (1) समाप्ति और ग्रेस पीरियड की तिथियाँ, (2) बीमित राशि की पर्याप्तता, (3) नॉमिनी विवरण, और (4) राइडर एक्सक्लूज़न व प्रतीक्षा अवधि की शर्तें।\n\n(सिंथेटिक मॉक उत्तर — वास्तविक AI अनुवाद नहीं।)`,
   };
 
   return {
-    id: `msg-${Date.now()}`,
+    id: makeMessageId('msg'),
     role: 'assistant',
     content: contentByLang[language],
     language,
+    mode,
     timestampIso: new Date().toISOString(),
     timestampLabel: nowTimeLabel(),
     isSyntheticMock: true,
-    clientContextId: clientContextId ?? undefined,
+    clientContextId: mode === 'client' ? client?.id : undefined,
     safetyStatus: 'needs_review',
     saferAlternative:
       'Always share the official renewal quote alongside rider exclusions and confirm client acknowledgment before recording follow-up completion.',
@@ -154,35 +188,43 @@ function buildRenewalReply(language: ChatLanguage, clientContextId: string | nul
         },
       ],
       matchedRules: ['Insurance-Rider-Disclosure-v1'],
-      reviewRecommendation:
-        'Verify insurer-specific terms before sharing with the client.',
+      reviewRecommendation: 'Verify insurer-specific terms before sharing.',
       dataSourceNotice:
-        'Mock response only — no real AI model or safety firewall executed.',
+        'Mock response only — no real AI model, translation, or safety firewall executed.',
     },
   };
 }
 
 function buildGeneralReply(
   prompt: string,
+  mode: AssistantMode,
   language: ChatLanguage,
-  clientContextId: string | null,
+  client: ClientChatContextSnapshot | null,
 ): AssistantMessage {
   const shortPrompt = prompt.trim().slice(0, 90);
+  const prefix = buildContextHeader(mode, language, client);
+
+  const scopeNote =
+    mode === 'client' && client
+      ? `Prepared using synthetic context for ${client.name} (${client.riskProfile} risk).`
+      : 'General Assistant mode — no client profile information was attached to this request.';
+
   const contentByLang: Record<ChatLanguage, string> = {
-    English: `Synthetic preview for: “${shortPrompt}${prompt.length > 90 ? '…' : ''}”\n\nIn the connected Phase 2 workspace, this reply will be generated by Gemini via the FastAPI backend, grounded in ChromaDB reference documents, and checked by the Financial Safety Firewall before display. For now, use this preview to test layout, citations, and Decision Passport inspection.`,
-    Tamil: `மாதிரி பதில் (“${shortPrompt}${prompt.length > 90 ? '…' : ''}”):\n\nஅடுத்த கட்டத்தில் FastAPI backend வழியாக Gemini மற்றும் RAG ஆவணங்களைப் பயன்படுத்தி சரிபார்க்கப்பட்ட பதில்கள் வழங்கப்படும். தற்போது இது இடைமுக வடிவமைப்புக்கான மாதிரி பதில் மட்டுமே.`,
-    Hindi: `सिंथेटिक पूर्वावलोकन (“${shortPrompt}${prompt.length > 90 ? '…' : ''}”):\n\nअगले चरण में FastAPI बैकएंड के माध्यम से Gemini और RAG दस्तावेज़ों पर आधारित उत्तर यहां दिखाई देंगे। अभी यह केवल इंटरफ़ेस परीक्षण के लिए एक मॉक उत्तर है।`,
+    English: `${prefix}Synthetic preview for: “${shortPrompt}${prompt.length > 90 ? '…' : ''}”\n\n${scopeNote} Once connected to FastAPI, Gemini and ChromaDB RAG will replace this mock reply while passing through the Financial Safety Firewall.`,
+    Tamil: `${prefix}மாதிரி பதில் (“${shortPrompt}${prompt.length > 90 ? '…' : ''}”):\n\nஇது இடைமுகப் பரிசோதனைக்கான மாதிரி பதில் மட்டுமே (உண்மையான AI மொழிபெயர்ப்பு அல்ல). FastAPI backend இணைக்கப்பட்ட பிறகு Gemini மற்றும் RAG பதில்கள் வழங்கப்படும்.`,
+    Hindi: `${prefix}सिंथेटिक पूर्वावलोकन (“${shortPrompt}${prompt.length > 90 ? '…' : ''}”):\n\nयह केवल इंटरफ़ेस परीक्षण के लिए एक मॉक उत्तर है (वास्तविक AI अनुवाद नहीं)। FastAPI बैकएंड जुड़ने के बाद Gemini और RAG उत्तर दिखाई देंगे।`,
   };
 
   return {
-    id: `msg-${Date.now()}`,
+    id: makeMessageId('msg'),
     role: 'assistant',
     content: contentByLang[language],
     language,
+    mode,
     timestampIso: new Date().toISOString(),
     timestampLabel: nowTimeLabel(),
     isSyntheticMock: true,
-    clientContextId: clientContextId ?? undefined,
+    clientContextId: mode === 'client' ? client?.id : undefined,
     safetyStatus: 'verified',
     citations: [
       {
@@ -195,7 +237,7 @@ function buildGeneralReply(
       },
     ],
     decisionPassport: {
-      verdictSummary: 'Preview template passed synthetic formatting checks.',
+      verdictSummary: 'Preview template passed synthetic formatting and scope checks.',
       checksPerformed: [
         {
           name: 'Scope & disclaimer check',
@@ -203,16 +245,19 @@ function buildGeneralReply(
           note: 'Clearly marks response as synthetic demonstration output.',
         },
         {
-          name: 'Return-guarantee keyword check',
+          name: mode === 'client' ? 'Client isolation check' : 'General-mode isolation check',
           outcome: 'passed',
-          note: 'No prohibited guarantee phrasing detected.',
+          note:
+            mode === 'client' && client
+              ? `Scoped strictly to ${client.name} (${client.id.toUpperCase()}).`
+              : 'No client information included in general mode.',
         },
       ],
       matchedRules: ['Synthetic-Preview-Disclosure-v1'],
       reviewRecommendation:
         'Live RAG verification and safety checks will run after backend integration.',
       dataSourceNotice:
-        'Mock response only — no real AI model or safety firewall executed.',
+        'Mock response only — no real AI model, translation, or safety firewall executed.',
     },
   };
 }
@@ -227,7 +272,7 @@ export const mockAssistantService: AssistantService = {
   },
 
   async sendMessage(request: SendMessageRequest): Promise<AssistantMessage> {
-    await wait(650, request.signal);
+    await wait(580, request.signal);
 
     const lower = request.prompt.toLowerCase();
 
@@ -236,6 +281,9 @@ export const mockAssistantService: AssistantService = {
         'Simulated error state triggered. Retry sending or start a new chat.',
       );
     }
+
+    // Strict isolation: ignore any stray client context when in General mode
+    const safeClient = request.mode === 'client' ? request.clientContext : null;
 
     const isGuaranteePrompt =
       lower.includes('guarantee') ||
@@ -246,7 +294,7 @@ export const mockAssistantService: AssistantService = {
       lower.includes('निश्चित');
 
     if (isGuaranteePrompt) {
-      return buildBlockedReply(request.language, request.clientContextId);
+      return buildBlockedReply(request.mode, request.language, safeClient);
     }
 
     const isRenewalPrompt =
@@ -260,9 +308,14 @@ export const mockAssistantService: AssistantService = {
       lower.includes('नवीनीकरण');
 
     if (isRenewalPrompt) {
-      return buildRenewalReply(request.language, request.clientContextId);
+      return buildRenewalReply(request.mode, request.language, safeClient);
     }
 
-    return buildGeneralReply(request.prompt, request.language, request.clientContextId);
+    return buildGeneralReply(
+      request.prompt,
+      request.mode,
+      request.language,
+      safeClient,
+    );
   },
 };

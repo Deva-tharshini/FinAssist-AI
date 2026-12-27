@@ -1,31 +1,43 @@
 import {
   AlertCircle,
+  AlertTriangle,
   Globe2,
   History,
   Info,
   MessageSquarePlus,
-  Mic,
+  MicOff,
   RefreshCw,
   Send,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ChatMessageBubble } from '../components/ChatMessageBubble';
+import { RiskBadge } from '../components/clients/RiskBadge';
 import {
-  CLIENT_CONTEXT_OPTIONS,
-  SUGGESTED_QUESTIONS,
+  CLIENT_SUGGESTED_QUESTIONS,
+  GENERAL_SUGGESTED_QUESTIONS,
 } from '../data/mockAssistant';
+import { useClients } from '../hooks/useClients';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { mockAssistantService } from '../services/assistantService';
 import type {
   AssistantMessage,
+  AssistantMode,
   ChatConversation,
   ChatLanguage,
+  ClientChatContextSnapshot,
 } from '../types/assistant';
 
-const LANGUAGES: ChatLanguage[] = ['English', 'Tamil', 'Hindi'];
+/** AI-supported languages for this demonstration (separate from client & agent languages). */
+const AI_SUPPORTED_LANGUAGES: readonly ChatLanguage[] = ['English', 'Tamil', 'Hindi'];
+
+function isAiSupportedLanguage(lang: string): lang is ChatLanguage {
+  return AI_SUPPORTED_LANGUAGES.includes(lang as ChatLanguage);
+}
 
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString('en-IN', {
@@ -35,24 +47,37 @@ function nowTimeLabel(): string {
 }
 
 export function AssistantPage() {
-  const { preferences } = useWorkspace();
+  const { agent, preferences } = useWorkspace();
+  const { clients, getClientById } = useClients();
+  const [searchParams] = useSearchParams();
 
+  const paramClientId = searchParams.get('clientId') ?? '';
+  const shouldStartNewChat = searchParams.get('newChat') === '1';
+
+  const defaultGeneralLang: ChatLanguage = isAiSupportedLanguage(preferences.appLanguage)
+    ? preferences.appLanguage
+    : 'English';
+
+  const [mode, setMode] = useState<AssistantMode>(paramClientId ? 'client' : 'general');
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [language, setLanguage] = useState<ChatLanguage>(preferences.appLanguage);
-  const [clientContextId, setClientContextId] = useState<string>('');
+  // Empty string means agent must explicitly pick a supported AI language (no silent fallback)
+  const [conversationLanguage, setConversationLanguage] = useState<ChatLanguage | ''>(
+    paramClientId ? '' : defaultGeneralLang,
+  );
+  const [clientContextId, setClientContextId] = useState<string>(paramClientId);
   const [input, setInput] = useState('');
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
-  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const idCounterRef = useRef(0);
+  const appliedParamRef = useRef<string | null>(null);
 
   const createLocalId = (prefix: string) => {
     idCounterRef.current += 1;
@@ -66,10 +91,14 @@ export function AssistantPage() {
       .then((list) => {
         if (!mounted) return;
         setConversations(list);
-        if (list.length > 0) {
-          setActiveId(list[0].id);
-          setLanguage(list[0].language);
-          setClientContextId(list[0].clientContextId ?? '');
+        if (!paramClientId && !shouldStartNewChat) {
+          const firstGeneral = list.find((c) => c.mode === 'general');
+          if (firstGeneral) {
+            setActiveId(firstGeneral.id);
+            setMode('general');
+            setClientContextId('');
+            setConversationLanguage(firstGeneral.language);
+          }
         }
       })
       .finally(() => {
@@ -80,7 +109,29 @@ export function AssistantPage() {
       mounted = false;
       abortRef.current?.abort();
     };
-  }, []);
+  }, [paramClientId, shouldStartNewChat]);
+
+  useEffect(() => {
+    if (!paramClientId || clients.length === 0) return;
+    if (appliedParamRef.current === `${paramClientId}-${shouldStartNewChat}`) return;
+
+    const target = getClientById(paramClientId);
+    if (!target) return;
+
+    appliedParamRef.current = `${paramClientId}-${shouldStartNewChat}`;
+    queueMicrotask(() => {
+      setMode('client');
+      setClientContextId(target.id);
+      // Do NOT silently fall back to English if client prefers an unsupported language
+      setConversationLanguage(
+        isAiSupportedLanguage(target.preferredLanguage) ? target.preferredLanguage : '',
+      );
+      if (shouldStartNewChat) {
+        setActiveId(null);
+      }
+      textareaRef.current?.focus();
+    });
+  }, [paramClientId, shouldStartNewChat, clients, getClientById]);
 
   const activeConversation =
     conversations.find((conv) => conv.id === activeId) ?? null;
@@ -92,84 +143,164 @@ export function AssistantPage() {
   useEffect(() => {
     if (!textareaRef.current) return;
     textareaRef.current.style.height = 'auto';
-    textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 140)}px`;
+    textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 148)}px`;
   }, [input]);
 
-  const showVoiceUnavailable = (source: 'mic' | 'tts') => {
-    setVoiceNotice(
-      source === 'mic'
-        ? 'Voice input is unavailable in this frontend preview. Sarvam AI speech-to-text will be integrated through the FastAPI backend.'
-        : 'Audio playback is unavailable in this frontend preview. Sarvam AI text-to-speech will be integrated through the FastAPI backend.',
+  const selectedClient =
+    mode === 'client' ? clients.find((item) => item.id === clientContextId) : undefined;
+
+  const clientPrefersUnsupportedLanguage = Boolean(
+    selectedClient && !isAiSupportedLanguage(selectedClient.preferredLanguage),
+  );
+
+  const needsLanguageSelection =
+    mode === 'client' && selectedClient && conversationLanguage === '';
+
+  /** Switching modes always clears previous context to prevent accidental leakage. */
+  const handleSwitchMode = (nextMode: AssistantMode) => {
+    if (nextMode === mode) return;
+    abortRef.current?.abort();
+    setSendError(null);
+    setLastFailedPrompt(null);
+    setInput('');
+    setMode(nextMode);
+    setActiveId(null);
+    setClientContextId('');
+    setConversationLanguage(nextMode === 'general' ? defaultGeneralLang : '');
+  };
+
+  /** Switching clients always isolates the conversation thread and avoids silent language fallback. */
+  const handleSelectClient = (nextId: string) => {
+    abortRef.current?.abort();
+    setSendError(null);
+    setLastFailedPrompt(null);
+    setClientContextId(nextId);
+
+    if (!nextId) {
+      setActiveId(null);
+      setConversationLanguage('');
+      return;
+    }
+
+    const found = clients.find((c) => c.id === nextId);
+    if (found) {
+      setConversationLanguage(
+        isAiSupportedLanguage(found.preferredLanguage) ? found.preferredLanguage : '',
+      );
+    }
+
+    const existing = conversations.find(
+      (c) => c.mode === 'client' && c.clientContextId === nextId,
     );
+    setActiveId(existing ? existing.id : null);
   };
 
   const handleNewChat = () => {
     abortRef.current?.abort();
     setActiveId(null);
-    setLanguage(preferences.appLanguage);
-    setClientContextId('');
     setInput('');
     setSendError(null);
     setLastFailedPrompt(null);
-    setVoiceNotice(null);
     setIsHistoryOpen(false);
+    if (mode === 'general') {
+      setClientContextId('');
+      setConversationLanguage(defaultGeneralLang);
+    } else if (selectedClient) {
+      setConversationLanguage(
+        isAiSupportedLanguage(selectedClient.preferredLanguage)
+          ? selectedClient.preferredLanguage
+          : '',
+      );
+    } else {
+      setConversationLanguage('');
+    }
     textareaRef.current?.focus();
   };
 
   const handleSelectConversation = (conv: ChatConversation) => {
     abortRef.current?.abort();
+    setMode(conv.mode);
     setActiveId(conv.id);
-    setLanguage(conv.language);
-    setClientContextId(conv.clientContextId ?? '');
+    setClientContextId(conv.mode === 'client' ? (conv.clientContextId ?? '') : '');
+    setConversationLanguage(conv.language);
     setSendError(null);
     setLastFailedPrompt(null);
-    setVoiceNotice(null);
     setIsHistoryOpen(false);
   };
 
   const handleSend = async (promptOverride?: string) => {
     const prompt = (promptOverride ?? input).trim();
     if (!prompt || isSending) return;
+    if (mode === 'client' && !selectedClient) return;
+    if (!conversationLanguage) return;
+
+    const chosenLanguage = conversationLanguage;
 
     setInput('');
     setSendError(null);
     setLastFailedPrompt(null);
-    setVoiceNotice(null);
 
     const timestampIso = new Date().toISOString();
     const userMessage: AssistantMessage = {
       id: createLocalId('user'),
       role: 'user',
       content: prompt,
-      language,
+      language: chosenLanguage,
+      mode,
       timestampIso,
       timestampLabel: nowTimeLabel(),
       isSyntheticMock: true,
-      clientContextId: clientContextId || undefined,
+      clientContextId: mode === 'client' ? selectedClient?.id : undefined,
     };
+
+    const clientSnapshot: ClientChatContextSnapshot | null =
+      mode === 'client' && selectedClient
+        ? {
+            id: selectedClient.id,
+            name: selectedClient.name,
+            riskProfile: selectedClient.riskProfile,
+            investmentHorizon: selectedClient.investmentHorizon,
+            preferredLanguage: selectedClient.preferredLanguage,
+            goals: selectedClient.goals.map((g) => g.name),
+            keyTopic: selectedClient.keyTopic,
+          }
+        : null;
 
     let targetConversationId = activeId;
 
-    if (!targetConversationId) {
+    const activeConvMatches =
+      activeConversation &&
+      activeConversation.mode === mode &&
+      (mode === 'general' || activeConversation.clientContextId === selectedClient?.id);
+
+    if (!targetConversationId || !activeConvMatches) {
       targetConversationId = createLocalId('conv');
+      const titlePrefix =
+        mode === 'client' && selectedClient
+          ? `${selectedClient.name.split(' ')[0]} · `
+          : '';
       const newConversation: ChatConversation = {
         id: targetConversationId,
-        title: prompt.length > 40 ? `${prompt.slice(0, 40)}…` : prompt,
-        language,
-        clientContextId: clientContextId || null,
+        title:
+          `${titlePrefix}${prompt}`.length > 44
+            ? `${`${titlePrefix}${prompt}`.slice(0, 44)}…`
+            : `${titlePrefix}${prompt}`,
+        mode,
+        language: chosenLanguage,
+        clientContextId: mode === 'client' ? (selectedClient?.id ?? null) : null,
         updatedLabel: 'Just now',
         messages: [userMessage],
       };
       setConversations((prev) => [newConversation, ...prev]);
       setActiveId(targetConversationId);
     } else {
+      // Preserve historical conversation language metadata and existing messages;
+      // new messages carry their own chosen language tag.
       setConversations((prev) =>
         prev.map((conv) =>
           conv.id === targetConversationId
             ? {
                 ...conv,
-                language,
-                clientContextId: clientContextId || null,
                 updatedLabel: 'Just now',
                 messages: [...conv.messages, userMessage],
               }
@@ -185,9 +316,10 @@ export function AssistantPage() {
     try {
       const reply = await mockAssistantService.sendMessage({
         conversationId: targetConversationId,
+        mode,
         prompt,
-        language,
-        clientContextId: clientContextId || null,
+        language: chosenLanguage,
+        clientContext: clientSnapshot,
         signal: controller.signal,
       });
 
@@ -222,15 +354,26 @@ export function AssistantPage() {
     }
   };
 
-  const selectedClient = CLIENT_CONTEXT_OPTIONS.find(
-    (item) => item.id === clientContextId,
-  );
+  const filteredHistory = conversations.filter((conv) => conv.mode === mode);
+  const suggestionLang: ChatLanguage = conversationLanguage || defaultGeneralLang;
+  const suggestions =
+    mode === 'client'
+      ? CLIENT_SUGGESTED_QUESTIONS[suggestionLang]
+      : GENERAL_SUGGESTED_QUESTIONS[suggestionLang];
 
-  const suggestions = SUGGESTED_QUESTIONS[language];
+  const isClientMissingInClientMode = mode === 'client' && !selectedClient;
+  const composerDisabled =
+    isSending || isClientMissingInClientMode || needsLanguageSelection;
+
+  const languageOverridden =
+    mode === 'client' &&
+    selectedClient &&
+    conversationLanguage !== '' &&
+    isAiSupportedLanguage(selectedClient.preferredLanguage) &&
+    selectedClient.preferredLanguage !== conversationLanguage;
 
   return (
     <div className="chat-workspace">
-      {/* Mobile backdrop for conversation history drawer */}
       {isHistoryOpen && (
         <div
           className="chat-drawer-backdrop"
@@ -264,17 +407,22 @@ export function AssistantPage() {
           </button>
         </div>
 
-        <div className="chat-sidebar__section-label">Recent Conversations (Mock)</div>
+        <div className="chat-sidebar__section-label">
+          {mode === 'general' ? 'General Chats' : 'Client Chats'}
+        </div>
 
         {isLoadingHistory ? (
           <div className="chat-history-skeleton">
             <div className="skeleton-block" style={{ height: 48 }} />
             <div className="skeleton-block" style={{ height: 48 }} />
-            <div className="skeleton-block" style={{ height: 48 }} />
           </div>
+        ) : filteredHistory.length === 0 ? (
+          <p className="chat-history-empty">
+            No {mode === 'general' ? 'general' : 'client'} conversations yet.
+          </p>
         ) : (
           <ul className="chat-history-list">
-            {conversations.map((conv) => {
+            {filteredHistory.map((conv) => {
               const isActive = conv.id === activeId;
               return (
                 <li key={conv.id}>
@@ -299,7 +447,7 @@ export function AssistantPage() {
 
       {/* Main Conversation Pane */}
       <section className="chat-main" aria-label="AI Assistant conversation">
-        {/* Controls Toolbar */}
+        {/* Toolbar */}
         <div className="chat-toolbar">
           <div className="chat-toolbar__left">
             <button
@@ -312,40 +460,71 @@ export function AssistantPage() {
               <span>History</span>
             </button>
 
-            <label className="chat-select-wrap" htmlFor="chat-client-context">
-              <UserCheck size={14} strokeWidth={1.85} aria-hidden="true" />
-              <span className="sr-only">Client context</span>
-              <select
-                id="chat-client-context"
-                className="chat-select"
-                value={clientContextId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setClientContextId(nextId);
-                  const found = CLIENT_CONTEXT_OPTIONS.find((c) => c.id === nextId);
-                  if (found) setLanguage(found.preferredLanguage);
-                }}
+            <div className="segmented-control" role="tablist" aria-label="Assistant mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'general'}
+                className={`segmented-control__btn ${
+                  mode === 'general' ? 'segmented-control__btn--active' : ''
+                }`}
+                onClick={() => handleSwitchMode('general')}
               >
-                <option value="">General (no client selected)</option>
-                {CLIENT_CONTEXT_OPTIONS.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {client.name} ({client.preferredLanguage})
-                  </option>
-                ))}
-              </select>
-            </label>
+                General Assistant
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'client'}
+                className={`segmented-control__btn ${
+                  mode === 'client' ? 'segmented-control__btn--active' : ''
+                }`}
+                onClick={() => handleSwitchMode('client')}
+              >
+                Client Assistant
+              </button>
+            </div>
+
+            {mode === 'client' && (
+              <label className="chat-select-wrap" htmlFor="chat-client-context">
+                <UserCheck size={14} strokeWidth={1.85} aria-hidden="true" />
+                <span className="sr-only">Select client</span>
+                <select
+                  id="chat-client-context"
+                  className="chat-select"
+                  value={clientContextId}
+                  onChange={(e) => handleSelectClient(e.target.value)}
+                >
+                  <option value="">Select a client…</option>
+                  {clients.map((client) => (
+                    <option key={client.id} value={client.id}>
+                      {client.name} · {client.riskProfile} ({client.preferredLanguage})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
 
-          <label className="chat-select-wrap" htmlFor="chat-language-select">
+          <label
+            className="chat-select-wrap"
+            htmlFor="chat-language-select"
+            title={`Agent working languages: ${agent.supportedLanguages.join(', ')}`}
+          >
             <Globe2 size={14} strokeWidth={1.85} aria-hidden="true" />
-            <span className="sr-only">Response language</span>
+            <span className="chat-select-prefix">AI Reply</span>
             <select
               id="chat-language-select"
               className="chat-select"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value as ChatLanguage)}
+              value={conversationLanguage}
+              onChange={(e) =>
+                setConversationLanguage(e.target.value as ChatLanguage | '')
+              }
             >
-              {LANGUAGES.map((lang) => (
+              {conversationLanguage === '' && (
+                <option value="">Select language…</option>
+              )}
+              {AI_SUPPORTED_LANGUAGES.map((lang) => (
                 <option key={lang} value={lang}>
                   {lang}
                 </option>
@@ -354,60 +533,114 @@ export function AssistantPage() {
           </label>
         </div>
 
-        {/* Honest Mock Notice */}
+        {/* Client Context Strip (live from shared ClientsProvider) */}
+        {mode === 'client' && selectedClient && (
+          <div
+            className="chat-client-context-bar"
+            role="region"
+            aria-label="Selected client context"
+          >
+            <div className="chat-client-context-bar__main">
+              <strong>{selectedClient.name}</strong>
+              <RiskBadge profile={selectedClient.riskProfile} />
+              <span>{selectedClient.investmentHorizon}</span>
+              <span>
+                Goals:{' '}
+                {selectedClient.goals.length > 0
+                  ? selectedClient.goals.map((g) => g.name).join(', ')
+                  : 'None yet'}
+              </span>
+            </div>
+            <div className="chat-client-context-bar__lang">
+              <span>Client prefers: {selectedClient.preferredLanguage}</span>
+              {languageOverridden && (
+                <span className="chat-context-note">
+                  Next replies in {conversationLanguage}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Explicit Unsupported Language Notice (never silently falls back to English) */}
+        {clientPrefersUnsupportedLanguage && selectedClient && (
+          <div className="chat-lang-warning" role="alert">
+            <AlertTriangle size={15} strokeWidth={2} aria-hidden="true" />
+            <span>
+              <strong>{selectedClient.preferredLanguage}</strong> is not yet supported for
+              AI replies (supported: {AI_SUPPORTED_LANGUAGES.join(', ')}). Agent working
+              languages: {agent.supportedLanguages.join(', ')}.{' '}
+              {conversationLanguage
+                ? `Future replies will be generated in ${conversationLanguage}.`
+                : 'Select a supported language in the AI Reply selector to continue.'}
+            </span>
+          </div>
+        )}
+
+        {/* Single Concise Transparency Line */}
         <div className="chat-mock-banner" role="note">
           <Info size={14} strokeWidth={1.85} aria-hidden="true" />
           <span>
-            Interactive mock preview only — responses, citations, and safety statuses are
-            synthetic and not generated by a live Gemini, Sarvam AI, or RAG backend.
+            {mode === 'general'
+              ? 'General mode excludes all client profiles. '
+              : 'Isolated client thread. '}
+            Mock preview — simulated checks &amp; references, not live AI or regulatory
+            verification.
           </span>
         </div>
 
         {/* Message Stream / Empty State */}
         <div className="chat-thread" aria-live="polite">
-          {!activeConversation || activeConversation.messages.length === 0 ? (
+          {isClientMissingInClientMode ? (
             <div className="chat-empty">
-              <h2 className="chat-empty__title">How can I help with a client query?</h2>
+              <span className="icon-box icon-box--royal" aria-hidden="true">
+                <Users size={22} strokeWidth={1.85} />
+              </span>
+              <h2 className="chat-empty__title">Select a client to begin</h2>
               <p className="chat-empty__subtitle">
-                Choose a client context or language above, then try a sample question to
-                preview citations, Safety Firewall status, and the Decision Passport.
+                Choose a client profile above to load their risk profile, goals, investment
+                horizon, and preferred language in an isolated conversation.
+              </p>
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                onClick={() => handleSwitchMode('general')}
+              >
+                Switch to General Assistant
+              </button>
+            </div>
+          ) : !activeConversation || activeConversation.messages.length === 0 ? (
+            <div className="chat-empty">
+              <h2 className="chat-empty__title">
+                {mode === 'client' && selectedClient
+                  ? `Ask about ${selectedClient.name}`
+                  : 'General Financial Assistant'}
+              </h2>
+              <p className="chat-empty__subtitle">
+                {mode === 'client' && selectedClient
+                  ? `Isolated context for ${selectedClient.name} (${selectedClient.riskProfile} risk, ${selectedClient.investmentHorizon}).`
+                  : 'Ask general questions about financial concepts, products, regulations, or disclosures without referencing any client.'}
               </p>
 
-              {selectedClient && (
-                <p className="chat-context-pill">
-                  Context: <strong>{selectedClient.name}</strong> ·{' '}
-                  {selectedClient.summary}
-                </p>
+              {!needsLanguageSelection && (
+                <div className="chat-suggestions">
+                  {suggestions.map((question) => (
+                    <button
+                      key={question}
+                      type="button"
+                      className="chat-suggestion-btn"
+                      onClick={() => void handleSend(question)}
+                    >
+                      {question}
+                    </button>
+                  ))}
+                </div>
               )}
-
-              <div className="chat-suggestions">
-                {suggestions.map((question) => (
-                  <button
-                    key={question}
-                    type="button"
-                    className="chat-suggestion-btn"
-                    onClick={() => void handleSend(question)}
-                  >
-                    {question}
-                  </button>
-                ))}
-              </div>
             </div>
           ) : (
             <div className="chat-messages">
-              {selectedClient && (
-                <p className="chat-thread-context">
-                  Synthetic context: <strong>{selectedClient.name}</strong> —{' '}
-                  {selectedClient.keyTopic}
-                </p>
-              )}
-
               {activeConversation.messages.map((message) => (
-                <ChatMessageBubble
-                  key={message.id}
-                  message={message}
-                  onVoiceUnavailable={() => showVoiceUnavailable('tts')}
-                />
+                <ChatMessageBubble key={message.id} message={message} />
               ))}
 
               {isSending && (
@@ -416,7 +649,7 @@ export function AssistantPage() {
                   <span className="chat-loading__dot" />
                   <span className="chat-loading__dot" />
                   <span className="chat-loading__text">
-                    Preparing synthetic preview response…
+                    Preparing mock response…
                   </span>
                 </div>
               )}
@@ -445,33 +678,18 @@ export function AssistantPage() {
           )}
         </div>
 
-        {/* Voice Unavailable Notice */}
-        {voiceNotice && (
-          <div className="chat-voice-notice" role="status">
-            <Info size={14} strokeWidth={1.85} aria-hidden="true" />
-            <span>{voiceNotice}</span>
-            <button
-              type="button"
-              className="chat-voice-notice__close"
-              aria-label="Dismiss voice notice"
-              onClick={() => setVoiceNotice(null)}
-            >
-              <X size={14} strokeWidth={2} aria-hidden="true" />
-            </button>
-          </div>
-        )}
-
-        {/* Composer */}
+        {/* Sticky Composer */}
         <div className="chat-composer-wrap">
           <div className="chat-composer">
             <button
               type="button"
-              className="chat-composer__icon-btn"
-              aria-label="Microphone voice input (unavailable in demo)"
-              title="Sarvam AI voice input is not connected yet"
-              onClick={() => showVoiceUnavailable('mic')}
+              className="chat-composer__icon-btn chat-composer__icon-btn--disabled"
+              disabled
+              aria-disabled="true"
+              aria-label="Voice input disabled — Sarvam AI speech-to-text is not connected"
+              title="Voice input disabled — Sarvam AI speech-to-text is not connected yet"
             >
-              <Mic size={18} strokeWidth={1.85} aria-hidden="true" />
+              <MicOff size={18} strokeWidth={1.85} aria-hidden="true" />
             </button>
 
             <label htmlFor="chat-input" className="sr-only">
@@ -482,18 +700,24 @@ export function AssistantPage() {
               id="chat-input"
               rows={1}
               className="chat-composer__input"
-              placeholder={`Ask a question in ${language}… (Try asking about ELSS, renewals, or guaranteed returns)`}
+              placeholder={
+                isClientMissingInClientMode
+                  ? 'Select a client above to enable Client Assistant…'
+                  : needsLanguageSelection
+                    ? 'Select a supported AI reply language above to continue…'
+                    : `Ask in ${conversationLanguage}…`
+              }
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={isSending}
+              disabled={composerDisabled}
             />
 
             <button
               type="button"
               className="chat-composer__send-btn"
               onClick={() => void handleSend()}
-              disabled={!input.trim() || isSending}
+              disabled={!input.trim() || composerDisabled}
               aria-label="Send message"
             >
               <Send size={16} strokeWidth={2} aria-hidden="true" />
@@ -501,8 +725,8 @@ export function AssistantPage() {
           </div>
 
           <p className="chat-composer__hint">
-            Enter to send · Shift + Enter for new line · Demo mode uses synthetic mock
-            replies only.
+            Enter to send · Shift + Enter for new line · Voice controls disabled (Sarvam
+            AI not connected).
           </p>
         </div>
       </section>

@@ -2,8 +2,9 @@ import {
   BookOpen,
   Check,
   Copy,
+  Lock,
   ShieldCheck,
-  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { AssistantMessage } from '../types/assistant';
@@ -12,19 +13,15 @@ import { StatusBadge } from './StatusBadge';
 
 interface ChatMessageBubbleProps {
   message: AssistantMessage;
-  onVoiceUnavailable: (source: 'tts') => void;
 }
 
 const SAFETY_LABELS = {
-  verified: 'Verified (Mock)',
+  verified: 'Passed (Mock)',
   needs_review: 'Needs review (Mock)',
   blocked: 'Blocked (Mock)',
 } as const;
 
-export function ChatMessageBubble({
-  message,
-  onVoiceUnavailable,
-}: ChatMessageBubbleProps) {
+export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [copiedAlt, setCopiedAlt] = useState(false);
   const [isPassportOpen, setIsPassportOpen] = useState(
@@ -32,7 +29,10 @@ export function ChatMessageBubble({
   );
   const [openCitationId, setOpenCitationId] = useState<string | null>(null);
 
+  const isBlocked = message.safetyStatus === 'blocked';
+
   const handleCopy = async (text: string, isAlternative = false) => {
+    if (!isAlternative && isBlocked) return;
     try {
       await navigator.clipboard.writeText(text);
       if (isAlternative) {
@@ -61,10 +61,12 @@ export function ChatMessageBubble({
   }
 
   return (
-    <article className="chat-msg chat-msg--assistant" aria-label="Synthetic assistant response">
+    <article
+      className="chat-msg chat-msg--assistant"
+      aria-label="Mock assistant response"
+    >
       <div className="chat-assistant-head">
         <span className="chat-assistant-name">FinAssist AI</span>
-        <span className="chat-mock-tag">Synthetic Demo</span>
         {message.safetyStatus && (
           <StatusBadge
             variant={message.safetyStatus}
@@ -72,19 +74,25 @@ export function ChatMessageBubble({
             showIcon
           />
         )}
-        <span className="chat-assistant-time tabular-nums">{message.timestampLabel}</span>
+        <span className="chat-assistant-time tabular-nums">
+          {message.timestampLabel} · {message.language}
+        </span>
       </div>
 
-      <div className="chat-bubble chat-bubble--assistant">
+      <div
+        className={`chat-bubble chat-bubble--assistant ${
+          isBlocked ? 'chat-bubble--blocked' : ''
+        }`}
+      >
         <p className="chat-bubble__text">{message.content}</p>
 
-        {/* Safer Alternative Response */}
+        {/* Safer Alternative Response — always copyable */}
         {message.saferAlternative && (
           <div className="safer-alt-box" role="note">
             <div className="safer-alt-box__head">
               <span className="safer-alt-box__title">
-                <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" />
-                <span>Safer Alternative Wording (Synthetic)</span>
+                <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+                <span>Safer Alternative Wording</span>
               </span>
               <button
                 type="button"
@@ -100,7 +108,7 @@ export function ChatMessageBubble({
                 ) : (
                   <>
                     <Copy size={13} strokeWidth={2} aria-hidden="true" />
-                    <span>Copy</span>
+                    <span>Copy alternative</span>
                   </>
                 )}
               </button>
@@ -109,12 +117,12 @@ export function ChatMessageBubble({
           </div>
         )}
 
-        {/* RAG Citations */}
+        {/* Synthetic Reference Citations */}
         {message.citations && message.citations.length > 0 && (
           <div className="citations-block">
             <p className="citations-block__label">
               <BookOpen size={13} strokeWidth={1.85} aria-hidden="true" />
-              <span>Reference Citations (Synthetic)</span>
+              <span>Synthetic References</span>
             </p>
             <div className="citations-list">
               {message.citations.map((cit) => {
@@ -156,36 +164,50 @@ export function ChatMessageBubble({
         )}
       </div>
 
-      {/* Assistant Message Actions */}
+      {/* Assistant Message Actions — Blocked content cannot be copied or read aloud */}
       <div className="chat-msg__actions">
-        <button
-          type="button"
-          className="chat-action-btn"
-          onClick={() => handleCopy(message.content)}
-          aria-label="Copy response"
-        >
-          {copied ? (
-            <>
-              <Check size={14} strokeWidth={2} aria-hidden="true" />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy size={14} strokeWidth={1.85} aria-hidden="true" />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
+        {isBlocked ? (
+          <span
+            className="chat-action-disabled"
+            title="Blocked claims cannot be copied through app actions. Use the safer alternative instead."
+          >
+            <Lock size={13} strokeWidth={2} aria-hidden="true" />
+            <span>Copy disabled for blocked response</span>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="chat-action-btn"
+            onClick={() => handleCopy(message.content)}
+            aria-label="Copy response"
+          >
+            {copied ? (
+              <>
+                <Check size={14} strokeWidth={2} aria-hidden="true" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy size={14} strokeWidth={1.85} aria-hidden="true" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        )}
 
         <button
           type="button"
-          className="chat-action-btn"
-          onClick={() => onVoiceUnavailable('tts')}
-          aria-label="Play audio response (voice integration unavailable)"
-          title="Sarvam AI text-to-speech is not connected yet"
+          className="chat-action-btn chat-action-btn--unavailable"
+          disabled
+          aria-disabled="true"
+          title={
+            isBlocked
+              ? 'Read-aloud disabled for blocked claims'
+              : 'Voice playback unavailable — Sarvam AI text-to-speech is not connected'
+          }
         >
-          <Volume2 size={14} strokeWidth={1.85} aria-hidden="true" />
-          <span>Listen</span>
+          <VolumeX size={14} strokeWidth={1.85} aria-hidden="true" />
+          <span>{isBlocked ? 'Audio blocked' : 'Voice unavailable'}</span>
         </button>
       </div>
     </article>

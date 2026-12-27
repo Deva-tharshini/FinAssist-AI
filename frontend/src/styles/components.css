@@ -186,6 +186,12 @@
   color: var(--color-text-secondary);
 }
 
+.status-badge--unscheduled {
+  background-color: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  border: 1px dashed var(--color-border-strong);
+}
+
 .status-badge--neutral {
   background-color: var(--color-navy-soft);
   color: var(--color-navy);

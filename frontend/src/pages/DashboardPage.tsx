@@ -11,15 +11,36 @@ import { MetricCard } from '../components/MetricCard';
 import { QuickActions } from '../components/QuickActions';
 import { SafetyCenterPreview } from '../components/SafetyCenterPreview';
 import { DashboardSkeleton, EmptyState, ErrorState } from '../components/StateViews';
+import {
+  countUpcomingRenewalsAcrossClients,
+  getTotalPortfolioAcrossClients,
+} from '../data/mockClients';
+import { useClients } from '../hooks/useClients';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { useWorkspace } from '../hooks/useWorkspace';
+import { getPendingTasksWithPriority } from '../services/taskPriorityService';
 import { getGreetingByHour } from '../utils/formatters';
 
 export function DashboardPage() {
   const { agent } = useWorkspace();
+  const { clients, status: clientsStatus } = useClients();
   const { state, setPreviewMode, reload } = useDashboardData();
   const greeting = getGreetingByHour(new Date().getHours());
   const firstName = agent.name.split(' ')[0] || agent.name;
+
+  const isLoading = state.status === 'loading' || clientsStatus === 'loading';
+
+  const derivedMetrics = state.data
+    ? {
+        ...state.data.metrics,
+        totalPortfolioInr: getTotalPortfolioAcrossClients(clients),
+        totalClients: clients.length,
+        activeClientsThisMonth: clients.filter((c) => c.activeThisMonth).length,
+        upcomingInsuranceRenewals: countUpcomingRenewalsAcrossClients(clients),
+        pendingFollowUps: getPendingTasksWithPriority(state.data.upcomingFollowUps)
+          .length,
+      }
+    : null;
 
   return (
     <div className="dashboard-page">
@@ -41,16 +62,16 @@ export function DashboardPage() {
       </div>
 
       {/* Preserved Async States (Loading / Error / Empty / Ready) */}
-      {state.status === 'loading' && <DashboardSkeleton />}
+      {isLoading && <DashboardSkeleton />}
 
-      {state.status === 'error' && (
+      {!isLoading && state.status === 'error' && (
         <ErrorState
           message={state.error ?? 'Could not load synthetic dashboard records.'}
           onRetry={() => reload()}
         />
       )}
 
-      {state.status === 'empty' && (
+      {!isLoading && state.status === 'empty' && (
         <EmptyState
           title="No client data available yet"
           description="Once client records are synced from the backend, your portfolio overview, upcoming tasks, and safety summary will appear here."
@@ -59,25 +80,25 @@ export function DashboardPage() {
         />
       )}
 
-      {state.status === 'success' && state.data && (
+      {!isLoading && state.status === 'success' && state.data && derivedMetrics && (
         <div className="dashboard-stack dashboard-stack--compact">
           {/* Compact Portfolio Overview */}
-          <FinancialOverviewCard metrics={state.data.metrics} />
+          <FinancialOverviewCard metrics={derivedMetrics} />
 
           {/* Essential Metrics (3 cards) */}
           <div className="dashboard-metrics-row">
             <MetricCard
               label="Total Clients"
-              value={state.data.metrics.totalClients}
-              hint={`${state.data.metrics.activeClientsThisMonth} active this month`}
+              value={derivedMetrics.totalClients}
+              hint={`${derivedMetrics.activeClientsThisMonth} active this month`}
               icon={<Users size={17} strokeWidth={1.85} />}
               tone="royal"
               to="/clients"
             />
             <MetricCard
               label="Pending Follow-ups"
-              value={state.data.metrics.pendingFollowUps}
-              hint={`Includes ${state.data.metrics.upcomingInsuranceRenewals} insurance renewals`}
+              value={derivedMetrics.pendingFollowUps}
+              hint={`Includes ${derivedMetrics.upcomingInsuranceRenewals} insurance renewals`}
               icon={<CalendarClock size={17} strokeWidth={1.85} />}
               tone="teal"
               to="/follow-ups"

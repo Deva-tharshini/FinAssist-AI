@@ -4,15 +4,20 @@
  * FastAPI, Gemini, Sarvam AI, and RAG services can plug in cleanly.
  */
 
-import type { SafetyStatus } from './domain';
+import type { RiskProfile } from './clients';
+import type { SafetyStatus, SupportedLanguage } from './domain';
 
 export type ChatLanguage = 'English' | 'Tamil' | 'Hindi';
 
-export interface ClientContextOption {
+export type AssistantMode = 'general' | 'client';
+
+export interface ClientChatContextSnapshot {
   id: string;
   name: string;
-  summary: string;
-  preferredLanguage: ChatLanguage;
+  riskProfile: RiskProfile;
+  investmentHorizon: string;
+  preferredLanguage: SupportedLanguage;
+  goals: string[];
   keyTopic: string;
 }
 
@@ -41,6 +46,7 @@ export interface AssistantMessage {
   role: 'user' | 'assistant';
   content: string;
   language: ChatLanguage;
+  mode: AssistantMode;
   timestampIso: string;
   timestampLabel: string;
   isSyntheticMock: true;
@@ -55,6 +61,7 @@ export interface AssistantMessage {
 export interface ChatConversation {
   id: string;
   title: string;
+  mode: AssistantMode;
   language: ChatLanguage;
   clientContextId: string | null;
   updatedLabel: string;
@@ -63,9 +70,10 @@ export interface ChatConversation {
 
 export interface SendMessageRequest {
   conversationId: string;
+  mode: AssistantMode;
   prompt: string;
   language: ChatLanguage;
-  clientContextId: string | null;
+  clientContext: ClientChatContextSnapshot | null;
   signal?: AbortSignal;
 }
 

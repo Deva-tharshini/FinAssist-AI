@@ -122,7 +122,9 @@ export function AppShell() {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const location = useLocation();
 
-  const currentTitle = PAGE_TITLES[location.pathname] ?? 'FinAssist AI';
+  const currentTitle = location.pathname.startsWith('/clients/')
+    ? 'Client Profile'
+    : (PAGE_TITLES[location.pathname] ?? 'FinAssist AI');
   const primaryMobileItems = NAV_ITEMS.filter((item) => item.mobilePrimary);
   const overflowMobileItems = [
     ...NAV_ITEMS.filter((item) => !item.mobilePrimary),
