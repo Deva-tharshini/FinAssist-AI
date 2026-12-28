@@ -4,6 +4,7 @@ import type {
   ModulePlaceholderSpec,
   NotificationItem,
 } from '../types/domain';
+import { SHARED_INSTITUTION_REFS } from './mockPartners';
 
 /*
  * All records in this file are strictly synthetic demonstration data.
@@ -23,26 +24,7 @@ export const DEMO_AGENT: AgentProfile = {
     'Term & health protection review',
     'Goal-based savings planning',
   ],
-  associatedInstitutions: [
-    {
-      id: 'inst-01',
-      name: 'SouthShore Asset Management (Fictional)',
-      category: 'Mutual Funds',
-      isSyntheticDemo: true,
-    },
-    {
-      id: 'inst-02',
-      name: 'Meridian Protection Life (Fictional)',
-      category: 'Insurance',
-      isSyntheticDemo: true,
-    },
-    {
-      id: 'inst-03',
-      name: 'Dakshin Retirement Trust (Fictional)',
-      category: 'Retirement',
-      isSyntheticDemo: true,
-    },
-  ],
+  associatedInstitutions: SHARED_INSTITUTION_REFS,
   branch: 'Chennai · South Region',
   email: 'demo.agent@finassist-ai.local',
   preferredCommunicationLanguage: 'English',

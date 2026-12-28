@@ -6,6 +6,7 @@ import {
   Info,
   MessageSquarePlus,
   MicOff,
+  Package,
   RefreshCw,
   Send,
   UserCheck,
@@ -20,7 +21,14 @@ import { RiskBadge } from '../components/clients/RiskBadge';
 import {
   CLIENT_SUGGESTED_QUESTIONS,
   GENERAL_SUGGESTED_QUESTIONS,
+  PRODUCT_SUGGESTED_QUESTIONS,
 } from '../data/mockAssistant';
+import {
+  SHARED_PRODUCTS,
+  buildProductContextSnapshot,
+  getInstitutionById,
+  getProductById,
+} from '../data/mockPartners';
 import { useClients } from '../hooks/useClients';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { mockAssistantService } from '../services/assistantService';
@@ -30,6 +38,7 @@ import type {
   ChatConversation,
   ChatLanguage,
   ClientChatContextSnapshot,
+  ProductChatContextSnapshot,
 } from '../types/assistant';
 
 /** AI-supported languages for this demonstration (separate from client & agent languages). */
@@ -52,6 +61,7 @@ export function AssistantPage() {
   const [searchParams] = useSearchParams();
 
   const paramClientId = searchParams.get('clientId') ?? '';
+  const paramProductId = searchParams.get('productId') ?? '';
   const shouldStartNewChat = searchParams.get('newChat') === '1';
 
   const defaultGeneralLang: ChatLanguage = isAiSupportedLanguage(preferences.appLanguage)
@@ -61,11 +71,11 @@ export function AssistantPage() {
   const [mode, setMode] = useState<AssistantMode>(paramClientId ? 'client' : 'general');
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  // Empty string means agent must explicitly pick a supported AI language (no silent fallback)
   const [conversationLanguage, setConversationLanguage] = useState<ChatLanguage | ''>(
     paramClientId ? '' : defaultGeneralLang,
   );
   const [clientContextId, setClientContextId] = useState<string>(paramClientId);
+  const [productContextId, setProductContextId] = useState<string>(paramProductId);
   const [input, setInput] = useState('');
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [isSending, setIsSending] = useState(false);
@@ -78,6 +88,7 @@ export function AssistantPage() {
   const abortRef = useRef<AbortController | null>(null);
   const idCounterRef = useRef(0);
   const appliedParamRef = useRef<string | null>(null);
+  const appliedProductParamRef = useRef<string | null>(null);
 
   const createLocalId = (prefix: string) => {
     idCounterRef.current += 1;
@@ -91,12 +102,13 @@ export function AssistantPage() {
       .then((list) => {
         if (!mounted) return;
         setConversations(list);
-        if (!paramClientId && !shouldStartNewChat) {
+        if (!paramClientId && !paramProductId && !shouldStartNewChat) {
           const firstGeneral = list.find((c) => c.mode === 'general');
           if (firstGeneral) {
             setActiveId(firstGeneral.id);
             setMode('general');
             setClientContextId('');
+            setProductContextId(firstGeneral.productContextId ?? '');
             setConversationLanguage(firstGeneral.language);
           }
         }
@@ -109,7 +121,7 @@ export function AssistantPage() {
       mounted = false;
       abortRef.current?.abort();
     };
-  }, [paramClientId, shouldStartNewChat]);
+  }, [paramClientId, paramProductId, shouldStartNewChat]);
 
   useEffect(() => {
     if (!paramClientId || clients.length === 0) return;
@@ -122,7 +134,6 @@ export function AssistantPage() {
     queueMicrotask(() => {
       setMode('client');
       setClientContextId(target.id);
-      // Do NOT silently fall back to English if client prefers an unsupported language
       setConversationLanguage(
         isAiSupportedLanguage(target.preferredLanguage) ? target.preferredLanguage : '',
       );
@@ -132,6 +143,20 @@ export function AssistantPage() {
       textareaRef.current?.focus();
     });
   }, [paramClientId, shouldStartNewChat, clients, getClientById]);
+
+  useEffect(() => {
+    if (!paramProductId) return;
+    if (appliedProductParamRef.current === paramProductId) return;
+    const product = getProductById(paramProductId);
+    if (!product) return;
+
+    appliedProductParamRef.current = paramProductId;
+    queueMicrotask(() => {
+      setProductContextId(product.id);
+      setActiveId(null);
+      textareaRef.current?.focus();
+    });
+  }, [paramProductId]);
 
   const activeConversation =
     conversations.find((conv) => conv.id === activeId) ?? null;
@@ -148,6 +173,10 @@ export function AssistantPage() {
 
   const selectedClient =
     mode === 'client' ? clients.find((item) => item.id === clientContextId) : undefined;
+  const selectedProduct = getProductById(productContextId || undefined);
+  const selectedProductInstitution = selectedProduct
+    ? getInstitutionById(selectedProduct.institutionId)
+    : undefined;
 
   const clientPrefersUnsupportedLanguage = Boolean(
     selectedClient && !isAiSupportedLanguage(selectedClient.preferredLanguage),
@@ -156,7 +185,10 @@ export function AssistantPage() {
   const needsLanguageSelection =
     mode === 'client' && selectedClient && conversationLanguage === '';
 
-  /** Switching modes always clears previous context to prevent accidental leakage. */
+  /**
+   * Switching modes clears client context when leaving Client mode,
+   * while preserving an intentionally selected product context (Workflow A).
+   */
   const handleSwitchMode = (nextMode: AssistantMode) => {
     if (nextMode === mode) return;
     abortRef.current?.abort();
@@ -165,11 +197,21 @@ export function AssistantPage() {
     setInput('');
     setMode(nextMode);
     setActiveId(null);
-    setClientContextId('');
-    setConversationLanguage(nextMode === 'general' ? defaultGeneralLang : '');
+
+    if (nextMode === 'general') {
+      // Switching to General Assistant strictly removes client context
+      setClientContextId('');
+      setConversationLanguage(defaultGeneralLang);
+    } else {
+      setClientContextId('');
+      setConversationLanguage('');
+    }
   };
 
-  /** Switching clients always isolates the conversation thread and avoids silent language fallback. */
+  /**
+   * Switching clients preserves any intentionally attached product context
+   * and opens an isolated matching conversation (or starts clean).
+   */
   const handleSelectClient = (nextId: string) => {
     abortRef.current?.abort();
     setSendError(null);
@@ -190,7 +232,48 @@ export function AssistantPage() {
     }
 
     const existing = conversations.find(
-      (c) => c.mode === 'client' && c.clientContextId === nextId,
+      (c) =>
+        c.mode === 'client' &&
+        c.clientContextId === nextId &&
+        (c.productContextId ?? '') === productContextId,
+    );
+    setActiveId(existing ? existing.id : null);
+  };
+
+  /**
+   * Attaching or switching a product preserves the selected client context
+   * (Workflow B) and isolates into a matching conversation thread.
+   */
+  const handleSelectProduct = (nextProductId: string) => {
+    abortRef.current?.abort();
+    setSendError(null);
+    setLastFailedPrompt(null);
+    setProductContextId(nextProductId);
+
+    const existing = conversations.find(
+      (c) =>
+        c.mode === mode &&
+        (mode === 'general' || c.clientContextId === clientContextId) &&
+        (c.productContextId ?? '') === nextProductId,
+    );
+    setActiveId(existing ? existing.id : null);
+  };
+
+  /**
+   * Removing a product never clears the selected client and isolates
+   * subsequent messages into a product-free thread.
+   */
+  const handleRemoveProductContext = () => {
+    abortRef.current?.abort();
+    setSendError(null);
+    setLastFailedPrompt(null);
+    setProductContextId('');
+
+    const existing = conversations.find(
+      (c) =>
+        c.mode === mode &&
+        (mode === 'general' || c.clientContextId === clientContextId) &&
+        !c.productContextId,
     );
     setActiveId(existing ? existing.id : null);
   };
@@ -204,14 +287,17 @@ export function AssistantPage() {
     setIsHistoryOpen(false);
     if (mode === 'general') {
       setClientContextId('');
+      setProductContextId('');
       setConversationLanguage(defaultGeneralLang);
     } else if (selectedClient) {
+      setProductContextId('');
       setConversationLanguage(
         isAiSupportedLanguage(selectedClient.preferredLanguage)
           ? selectedClient.preferredLanguage
           : '',
       );
     } else {
+      setProductContextId('');
       setConversationLanguage('');
     }
     textareaRef.current?.focus();
@@ -222,6 +308,7 @@ export function AssistantPage() {
     setMode(conv.mode);
     setActiveId(conv.id);
     setClientContextId(conv.mode === 'client' ? (conv.clientContextId ?? '') : '');
+    setProductContextId(conv.productContextId ?? '');
     setConversationLanguage(conv.language);
     setSendError(null);
     setLastFailedPrompt(null);
@@ -251,6 +338,7 @@ export function AssistantPage() {
       timestampLabel: nowTimeLabel(),
       isSyntheticMock: true,
       clientContextId: mode === 'client' ? selectedClient?.id : undefined,
+      productContextId: selectedProduct?.id,
     };
 
     const clientSnapshot: ClientChatContextSnapshot | null =
@@ -266,19 +354,25 @@ export function AssistantPage() {
           }
         : null;
 
+    const productSnapshot: ProductChatContextSnapshot | null =
+      buildProductContextSnapshot(selectedProduct?.id);
+
     let targetConversationId = activeId;
 
     const activeConvMatches =
       activeConversation &&
       activeConversation.mode === mode &&
-      (mode === 'general' || activeConversation.clientContextId === selectedClient?.id);
+      (mode === 'general' || activeConversation.clientContextId === selectedClient?.id) &&
+      (activeConversation.productContextId ?? '') === (selectedProduct?.id ?? '');
 
     if (!targetConversationId || !activeConvMatches) {
       targetConversationId = createLocalId('conv');
       const titlePrefix =
         mode === 'client' && selectedClient
           ? `${selectedClient.name.split(' ')[0]} · `
-          : '';
+          : selectedProduct
+            ? `${selectedProduct.name.split(' ')[0]} · `
+            : '';
       const newConversation: ChatConversation = {
         id: targetConversationId,
         title:
@@ -288,14 +382,13 @@ export function AssistantPage() {
         mode,
         language: chosenLanguage,
         clientContextId: mode === 'client' ? (selectedClient?.id ?? null) : null,
+        productContextId: selectedProduct?.id ?? null,
         updatedLabel: 'Just now',
         messages: [userMessage],
       };
       setConversations((prev) => [newConversation, ...prev]);
       setActiveId(targetConversationId);
     } else {
-      // Preserve historical conversation language metadata and existing messages;
-      // new messages carry their own chosen language tag.
       setConversations((prev) =>
         prev.map((conv) =>
           conv.id === targetConversationId
@@ -320,6 +413,7 @@ export function AssistantPage() {
         prompt,
         language: chosenLanguage,
         clientContext: clientSnapshot,
+        productContext: productSnapshot,
         signal: controller.signal,
       });
 
@@ -356,8 +450,9 @@ export function AssistantPage() {
 
   const filteredHistory = conversations.filter((conv) => conv.mode === mode);
   const suggestionLang: ChatLanguage = conversationLanguage || defaultGeneralLang;
-  const suggestions =
-    mode === 'client'
+  const suggestions = selectedProduct
+    ? PRODUCT_SUGGESTED_QUESTIONS[suggestionLang]
+    : mode === 'client'
       ? CLIENT_SUGGESTED_QUESTIONS[suggestionLang]
       : GENERAL_SUGGESTED_QUESTIONS[suggestionLang];
 
@@ -504,6 +599,24 @@ export function AssistantPage() {
                 </select>
               </label>
             )}
+
+            <label className="chat-select-wrap" htmlFor="chat-product-context">
+              <Package size={14} strokeWidth={1.85} aria-hidden="true" />
+              <span className="sr-only">Attach product context</span>
+              <select
+                id="chat-product-context"
+                className="chat-select"
+                value={productContextId}
+                onChange={(e) => handleSelectProduct(e.target.value)}
+              >
+                <option value="">Attach product (optional)…</option>
+                {SHARED_PRODUCTS.map((prod) => (
+                  <option key={prod.id} value={prod.id}>
+                    {prod.name} ({prod.category})
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <label
@@ -533,7 +646,7 @@ export function AssistantPage() {
           </label>
         </div>
 
-        {/* Client Context Strip (live from shared ClientsProvider) */}
+        {/* Client Context Strip */}
         {mode === 'client' && selectedClient && (
           <div
             className="chat-client-context-bar"
@@ -562,7 +675,32 @@ export function AssistantPage() {
           </div>
         )}
 
-        {/* Explicit Unsupported Language Notice (never silently falls back to English) */}
+        {/* Optional Product Context Strip (works in General OR Client mode) */}
+        {selectedProduct && selectedProductInstitution && (
+          <div
+            className="chat-product-context-bar"
+            role="region"
+            aria-label="Attached product context"
+          >
+            <div className="chat-client-context-bar__main">
+              <Package size={14} strokeWidth={2} aria-hidden="true" />
+              <strong>{selectedProduct.name}</strong>
+              <span>· {selectedProductInstitution.name.replace(' (Fictional)', '')}</span>
+              <span className="service-tag">{selectedProduct.category}</span>
+            </div>
+            <button
+              type="button"
+              className="chat-remove-context-btn"
+              onClick={handleRemoveProductContext}
+              aria-label={`Remove product context ${selectedProduct.name}`}
+            >
+              <X size={13} strokeWidth={2} aria-hidden="true" />
+              <span>Remove product</span>
+            </button>
+          </div>
+        )}
+
+        {/* Explicit Unsupported Language Notice */}
         {clientPrefersUnsupportedLanguage && selectedClient && (
           <div className="chat-lang-warning" role="alert">
             <AlertTriangle size={15} strokeWidth={2} aria-hidden="true" />
@@ -612,14 +750,20 @@ export function AssistantPage() {
           ) : !activeConversation || activeConversation.messages.length === 0 ? (
             <div className="chat-empty">
               <h2 className="chat-empty__title">
-                {mode === 'client' && selectedClient
-                  ? `Ask about ${selectedClient.name}`
-                  : 'General Financial Assistant'}
+                {selectedProduct
+                  ? `Ask about ${selectedProduct.name}`
+                  : mode === 'client' && selectedClient
+                    ? `Ask about ${selectedClient.name}`
+                    : 'General Financial Assistant'}
               </h2>
               <p className="chat-empty__subtitle">
-                {mode === 'client' && selectedClient
-                  ? `Isolated context for ${selectedClient.name} (${selectedClient.riskProfile} risk, ${selectedClient.investmentHorizon}).`
-                  : 'Ask general questions about financial concepts, products, regulations, or disclosures without referencing any client.'}
+                {selectedProduct && mode === 'client' && selectedClient
+                  ? `Using isolated context for ${selectedClient.name} (${selectedClient.riskProfile} risk) and ${selectedProduct.name}.`
+                  : selectedProduct
+                    ? `Product context attached from ${selectedProductInstitution?.name}. No client profile is included.`
+                    : mode === 'client' && selectedClient
+                      ? `Isolated context for ${selectedClient.name} (${selectedClient.riskProfile} risk, ${selectedClient.investmentHorizon}).`
+                      : 'Ask general questions about financial concepts, products, regulations, or disclosures without referencing any client.'}
               </p>
 
               {!needsLanguageSelection && (

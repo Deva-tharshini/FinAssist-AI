@@ -1,6 +1,7 @@
 import { Building2, CheckCircle2, Info } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
 import { StatusBadge } from '../components/StatusBadge';
@@ -330,7 +331,9 @@ export function ProfilePage() {
                 <Building2 size={15} strokeWidth={1.85} />
               </span>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <p className="institution-row__name">{inst.name}</p>
+                <Link to={`/partners/${inst.id}`} className="institution-row__name inline-link">
+                  {inst.name}
+                </Link>
                 <p className="institution-row__cat">{inst.category}</p>
               </div>
               <StatusBadge variant="neutral" label="Demo Ref" />

@@ -1,5 +1,6 @@
 import {
   BookOpenCheck,
+  Building2,
   CalendarClock,
   LayoutDashboard,
   MessageSquareText,
@@ -58,6 +59,14 @@ const NAV_ITEMS: NavEntry[] = [
     mobilePrimary: true,
   },
   {
+    to: '/partners',
+    label: 'Partners & Products',
+    shortLabel: 'Partners',
+    description: 'Fictional institutions and product catalogue',
+    icon: Building2,
+    mobilePrimary: false,
+  },
+  {
     to: '/follow-ups',
     label: 'Follow-ups',
     shortLabel: 'Follow-ups',
@@ -106,6 +115,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/': 'Agent Dashboard',
   '/assistant': 'AI Assistant',
   '/clients': 'Client Management',
+  '/partners': 'Partners & Products',
   '/follow-ups': 'Follow-ups',
   '/safety': 'Safety Center',
   '/knowledge': 'Knowledge & Evaluation Center',
@@ -124,7 +134,11 @@ export function AppShell() {
 
   const currentTitle = location.pathname.startsWith('/clients/')
     ? 'Client Profile'
-    : (PAGE_TITLES[location.pathname] ?? 'FinAssist AI');
+    : location.pathname.startsWith('/partners/')
+      ? 'Institution Details'
+      : location.pathname.startsWith('/products/')
+        ? 'Product Details'
+        : (PAGE_TITLES[location.pathname] ?? 'FinAssist AI');
   const primaryMobileItems = NAV_ITEMS.filter((item) => item.mobilePrimary);
   const overflowMobileItems = [
     ...NAV_ITEMS.filter((item) => !item.mobilePrimary),

@@ -46,6 +46,27 @@ export const CLIENT_SUGGESTED_QUESTIONS: Record<ChatLanguage, string[]> = {
   ],
 };
 
+export const PRODUCT_SUGGESTED_QUESTIONS: Record<ChatLanguage, string[]> = {
+  English: [
+    'Explain the key risks of this product.',
+    'What are its eligibility conditions?',
+    'Explain the exclusions in simple language.',
+    'What should an agent disclose before discussing this product?',
+  ],
+  Tamil: [
+    'இந்த தயாரிப்பின் முக்கிய ரிஸ்குகளை விளக்குக.',
+    'இதன் தகுதி நிபந்தனைகள் என்ன?',
+    'விலக்குகளை (exclusions) எளிய மொழியில் விளக்குக.',
+    'இந்த தயாரிப்பைப் பற்றி பேசும் முன் முகவர் எவற்றை வெளிப்படுத்த வேண்டும்?',
+  ],
+  Hindi: [
+    'इस उत्पाद के मुख्य जोखिमों को समझाएं।',
+    'इसकी पात्रता शर्तें क्या हैं?',
+    'इसके अपवादों (exclusions) को सरल भाषा में समझाएं।',
+    'इस उत्पाद पर चर्चा करने से पहले एजेंट को क्या स्पष्ट करना चाहिए?',
+  ],
+};
+
 export const INITIAL_CONVERSATIONS: ChatConversation[] = [
   {
     id: 'conv-general-elss',

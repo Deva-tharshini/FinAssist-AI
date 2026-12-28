@@ -76,6 +76,38 @@ export function DecisionPassportPanel({
         <div id={id} className="passport__body">
           <p className="passport__summary">{passport.verdictSummary}</p>
 
+          {(passport.clientContextLabel ||
+            passport.productContextLabel ||
+            passport.checkCategory ||
+            passport.decisionStatus) && (
+            <dl className="passport__kv-grid">
+              {passport.decisionStatus && (
+                <div>
+                  <dt>Mock Status</dt>
+                  <dd>{passport.decisionStatus}</dd>
+                </div>
+              )}
+              {passport.checkCategory && (
+                <div>
+                  <dt>Check Category</dt>
+                  <dd>{passport.checkCategory}</dd>
+                </div>
+              )}
+              {passport.clientContextLabel && (
+                <div>
+                  <dt>Client Context</dt>
+                  <dd>{passport.clientContextLabel}</dd>
+                </div>
+              )}
+              {passport.productContextLabel && (
+                <div>
+                  <dt>Product Context</dt>
+                  <dd>{passport.productContextLabel}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+
           <ul className="passport__checks">
             {passport.checksPerformed.map((check) => (
               <li key={check.name} className="passport__check-row">
@@ -87,6 +119,48 @@ export function DecisionPassportPanel({
               </li>
             ))}
           </ul>
+
+          {passport.relevantFields && passport.relevantFields.length > 0 && (
+            <div className="passport__meta-row">
+              <span className="passport__meta-label">
+                Synthetic catalogue fields referenced
+              </span>
+              <dl className="passport__fields-list">
+                {passport.relevantFields.map((field) => (
+                  <div key={field.label} className="passport__field-row">
+                    <dt>{field.label}:</dt>
+                    <dd>{field.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+
+          {passport.referenceDocs && passport.referenceDocs.length > 0 && (
+            <div className="passport__meta-row">
+              <span className="passport__meta-label">
+                Synthetic document metadata (not retrieved / unverified)
+              </span>
+              <ul className="passport__docs-list">
+                {passport.referenceDocs.map((doc) => (
+                  <li key={`${doc.title}-${doc.versionLabel}`}>
+                    <strong>{doc.title}</strong> · {doc.versionLabel} · {doc.status}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {passport.missingInformation && passport.missingInformation.length > 0 && (
+            <div className="passport__meta-row">
+              <span className="passport__meta-label">Missing / unavailable details</span>
+              <ul className="passport__missing-list">
+                {passport.missingInformation.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {passport.matchedRules.length > 0 && (
             <div className="passport__meta-row">
@@ -102,11 +176,9 @@ export function DecisionPassportPanel({
           )}
 
           <p className="passport__recommendation">
-            <strong>Recommendation:</strong> {passport.reviewRecommendation}
+            <strong>Next step:</strong> {passport.reviewRecommendation}
           </p>
-          <p className="passport__disclaimer">
-            Simulated check only — not actual regulatory compliance or evidence verification.
-          </p>
+          <p className="passport__disclaimer">{passport.dataSourceNotice}</p>
         </div>
       )}
     </div>

@@ -7,7 +7,10 @@ import { ClientDetailPage } from './pages/ClientDetailPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FollowUpsPage } from './pages/FollowUpsPage';
+import { InstitutionDetailPage } from './pages/InstitutionDetailPage';
 import { KnowledgePage } from './pages/KnowledgePage';
+import { PartnersProductsPage } from './pages/PartnersProductsPage';
+import { ProductDetailPage } from './pages/ProductDetailPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SafetyCenterPage } from './pages/SafetyCenterPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -23,6 +26,9 @@ export function App() {
               <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/clients" element={<ClientsPage />} />
               <Route path="/clients/:clientId" element={<ClientDetailPage />} />
+              <Route path="/partners" element={<PartnersProductsPage />} />
+              <Route path="/partners/:institutionId" element={<InstitutionDetailPage />} />
+              <Route path="/products/:productId" element={<ProductDetailPage />} />
               <Route path="/follow-ups" element={<FollowUpsPage />} />
               <Route path="/safety" element={<SafetyCenterPage />} />
               <Route path="/knowledge" element={<KnowledgePage />} />
