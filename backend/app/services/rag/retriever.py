@@ -12,6 +12,9 @@ from backend.app.schemas.evidence import (
 _embedding_service = None
 _vector_store = None
 
+# Initial minimum relevance threshold
+MIN_RELEVANCE_SCORE = 0.30
+
 
 def retrieve_evidence(
     query: str,
@@ -73,6 +76,10 @@ def retrieve_evidence(
                 min(1.0, 1.0 - float(distance))
             )
 
+            # Skip evidence below the minimum threshold
+            if relevance_score < MIN_RELEVANCE_SCORE:
+                continue
+
             evidence = EvidenceItem(
                 evidence_id=evidence_id,
                 text=text,
@@ -81,6 +88,15 @@ def retrieve_evidence(
             )
 
             retrieved_evidence.append(evidence)
+
+        # Handle cases where all retrieved evidence is filtered out
+        if not retrieved_evidence:
+            return EvidenceRetrievalResponse(
+                query=query,
+                retrieval_status="no_results",
+                evidence=[],
+                message="No sufficiently relevant evidence found."
+            )
 
         return EvidenceRetrievalResponse(
             query=query,

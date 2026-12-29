@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from backend.app.database import engine, Base
 from backend.app.models.client import Client
 from backend.app.routes.clients import router as clients_router
+from backend.app.routes.evidence import router as evidence_router
 
 app = FastAPI(
     title="FinAssist AI",
@@ -14,6 +15,7 @@ app = FastAPI(
 Base.metadata.create_all(bind=engine)
 
 app.include_router(clients_router)
+app.include_router(evidence_router)
 
 @app.get("/")
 def root():
