@@ -11,24 +11,33 @@ import { MetricCard } from '../components/MetricCard';
 import { QuickActions } from '../components/QuickActions';
 import { SafetyCenterPreview } from '../components/SafetyCenterPreview';
 import { DashboardSkeleton, EmptyState, ErrorState } from '../components/StateViews';
-import {
-  countUpcomingRenewalsAcrossClients,
-  getTotalPortfolioAcrossClients,
-} from '../data/mockClients';
+import { getTotalPortfolioAcrossClients } from '../data/mockClients';
 import { useClients } from '../hooks/useClients';
 import { useDashboardData } from '../hooks/useDashboardData';
+import { useFollowUps } from '../hooks/useFollowUps';
 import { useWorkspace } from '../hooks/useWorkspace';
-import { getPendingTasksWithPriority } from '../services/taskPriorityService';
+import { computeFollowUpMetrics } from '../services/taskPriorityService';
 import { getGreetingByHour } from '../utils/formatters';
 
 export function DashboardPage() {
   const { agent } = useWorkspace();
   const { clients, status: clientsStatus } = useClients();
+  const { tasks: followUpTasks, status: followUpsStatus } = useFollowUps();
   const { state, setPreviewMode, reload } = useDashboardData();
   const greeting = getGreetingByHour(new Date().getHours());
   const firstName = agent.name.split(' ')[0] || agent.name;
 
-  const isLoading = state.status === 'loading' || clientsStatus === 'loading';
+  const isLoading =
+    state.status === 'loading' ||
+    clientsStatus === 'loading' ||
+    followUpsStatus === 'loading';
+
+  const followUpMetrics = computeFollowUpMetrics(followUpTasks);
+  const pendingRenewalsCount = followUpTasks.filter(
+    (t) =>
+      t.status === 'pending' &&
+      (t.category === 'insurance_renewal' || t.category === 'coverage_review'),
+  ).length;
 
   const derivedMetrics = state.data
     ? {
@@ -36,9 +45,8 @@ export function DashboardPage() {
         totalPortfolioInr: getTotalPortfolioAcrossClients(clients),
         totalClients: clients.length,
         activeClientsThisMonth: clients.filter((c) => c.activeThisMonth).length,
-        upcomingInsuranceRenewals: countUpcomingRenewalsAcrossClients(clients),
-        pendingFollowUps: getPendingTasksWithPriority(state.data.upcomingFollowUps)
-          .length,
+        upcomingInsuranceRenewals: pendingRenewalsCount,
+        pendingFollowUps: followUpMetrics.pending,
       }
     : null;
 
@@ -118,7 +126,7 @@ export function DashboardPage() {
 
           {/* Focused 2-Column Workspace: Upcoming Tasks (max 3) + Safety Overview */}
           <div className="dashboard-focus-grid">
-            <FollowUpList items={state.data.upcomingFollowUps} maxItems={3} />
+            <FollowUpList tasks={followUpTasks} maxItems={3} />
             <SafetyCenterPreview summary={state.data.safetySummary} />
           </div>
         </div>

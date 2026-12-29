@@ -5,8 +5,9 @@ import {
   getClientInvestedValue,
   getClientPortfolioValue,
 } from '../../data/mockClients';
-import type { RankedFollowUpItem } from '../../services/taskPriorityService';
+import type { RankedFollowUpTask } from '../../services/taskPriorityService';
 import type { ClientGoal, ClientRecord } from '../../types/clients';
+import { FOLLOW_UP_CATEGORY_LABELS } from '../../types/followUps';
 import { formatINR, formatINRCompact } from '../../utils/formatters';
 import { calculateGoalMetrics } from '../../utils/goalCalculations';
 import { Button } from '../Button';
@@ -53,7 +54,7 @@ export function ClientOverviewSection({
   onOpenAssessment,
 }: {
   client: ClientRecord;
-  tasks: RankedFollowUpItem[];
+  tasks: RankedFollowUpTask[];
   onOpenAssessment: () => void;
 }) {
   const portfolioTotal = getClientPortfolioValue(client);
@@ -208,11 +209,15 @@ export function ClientOverviewSection({
                   <div className="item-row__main">
                     <span
                       className={`icon-box icon-box--sm ${
-                        task.isInsuranceRenewal ? 'icon-box--amber' : 'icon-box--teal'
+                        task.category === 'insurance_renewal' ||
+                        task.category === 'coverage_review'
+                          ? 'icon-box--amber'
+                          : 'icon-box--teal'
                       }`}
                       aria-hidden="true"
                     >
-                      {task.isInsuranceRenewal ? (
+                      {task.category === 'insurance_renewal' ||
+                      task.category === 'coverage_review' ? (
                         <ShieldAlert size={15} strokeWidth={1.85} />
                       ) : (
                         <CalendarClock size={15} strokeWidth={1.85} />
@@ -221,8 +226,8 @@ export function ClientOverviewSection({
                     <div className="item-row__content">
                       <p className="item-row__title">{task.title}</p>
                       <p className="item-row__subtitle">
-                        {task.isInsuranceRenewal ? 'Insurance renewal' : 'Scheduled check-in'}{' '}
-                        · {task.computed.reason}
+                        {FOLLOW_UP_CATEGORY_LABELS[task.category]} ·{' '}
+                        {task.computed.reason}
                       </p>
                     </div>
                   </div>

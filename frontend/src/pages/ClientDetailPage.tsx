@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   MessageSquareText,
   Pencil,
+  Plus,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -20,23 +21,34 @@ import { ClientFormModal } from '../components/clients/ClientFormModal';
 import { GoalFormModal } from '../components/clients/GoalFormModal';
 import { RiskAssessmentModal } from '../components/clients/RiskAssessmentModal';
 import { RiskBadge } from '../components/clients/RiskBadge';
-import { MOCK_DASHBOARD_DATA } from '../data/mockWorkspace';
+import { FollowUpDetailModal } from '../components/followUps/FollowUpDetailModal';
+import { FollowUpDraftModal } from '../components/followUps/FollowUpDraftModal';
+import { FollowUpFormModal } from '../components/followUps/FollowUpFormModal';
+import { StatusBadge } from '../components/StatusBadge';
+import { getProductById } from '../data/mockPartners';
 import { useClients } from '../hooks/useClients';
-import { getPendingTasksWithPriority } from '../services/taskPriorityService';
+import { useFollowUps } from '../hooks/useFollowUps';
+import {
+  evaluateTaskPriority,
+  getPendingFollowUpTasks,
+} from '../services/taskPriorityService';
 import type {
   ClientFormInput,
   ClientGoal,
   GoalFormInput,
   RiskAssessmentResult,
 } from '../types/clients';
+import type { FollowUpFormInput, FollowUpTask } from '../types/followUps';
+import { FOLLOW_UP_CATEGORY_LABELS } from '../types/followUps';
 
-type DetailTab = 'overview' | 'investments' | 'insurance' | 'goals';
+type DetailTab = 'overview' | 'investments' | 'insurance' | 'goals' | 'follow-ups';
 
 const TABS: Array<{ id: DetailTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'investments', label: 'Investments' },
   { id: 'insurance', label: 'Insurance' },
   { id: 'goals', label: 'Financial Goals' },
+  { id: 'follow-ups', label: 'Follow-ups' },
 ];
 
 export function ClientDetailPage() {
@@ -50,6 +62,14 @@ export function ClientDetailPage() {
     addClientGoal,
     updateClientGoal,
   } = useClients();
+  const {
+    getTasksForClient,
+    addTask,
+    updateTask,
+    completeTask,
+    reopenTask,
+    deleteTask,
+  } = useFollowUps();
 
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -58,6 +78,12 @@ export function ClientDetailPage() {
     mode: 'add' | 'edit';
     goal?: ClientGoal;
   } | null>(null);
+  const [followUpFormState, setFollowUpFormState] = useState<{
+    mode: 'create' | 'edit';
+    task?: FollowUpTask;
+  } | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [draftTaskId, setDraftTaskId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const client = getClientById(clientId);
@@ -88,9 +114,16 @@ export function ClientDetailPage() {
     );
   }
 
-  const clientTasks = getPendingTasksWithPriority(
-    MOCK_DASHBOARD_DATA.upcomingFollowUps.filter((item) => item.clientId === client.id),
-  );
+  const allClientTasks = getTasksForClient(client.id);
+  const pendingClientTasks = getPendingFollowUpTasks(allClientTasks);
+  const completedClientTasks = allClientTasks.filter((t) => t.status === 'completed');
+
+  const selectedTask = selectedTaskId
+    ? allClientTasks.find((t) => t.id === selectedTaskId)
+    : undefined;
+  const draftTask = draftTaskId
+    ? allClientTasks.find((t) => t.id === draftTaskId)
+    : undefined;
 
   const handleSaveEdit = (input: ClientFormInput) => {
     updateClient(client.id, input);
@@ -119,12 +152,30 @@ export function ClientDetailPage() {
     setGoalModalState(null);
   };
 
+  const handleSaveFollowUp = (input: FollowUpFormInput) => {
+    if (followUpFormState?.mode === 'edit' && followUpFormState.task) {
+      updateTask(followUpFormState.task.id, input, client.preferredLanguage);
+      setFeedback('Follow-up updated across Dashboard and Follow-ups.');
+    } else {
+      const created = addTask(input, client.preferredLanguage);
+      setFeedback(`Created follow-up "${created.title}" across Dashboard and Follow-ups.`);
+    }
+    setFollowUpFormState(null);
+  };
+
   const handleAskAi = () => {
     navigate(`/assistant?clientId=${encodeURIComponent(client.id)}&newChat=1`);
   };
 
-  const handleCreateFollowUp = () => {
-    navigate(`/follow-ups?action=new&clientId=${encodeURIComponent(client.id)}`);
+  const handleAskAiAboutTask = (task: FollowUpTask) => {
+    const params = new URLSearchParams({
+      clientId: task.clientId,
+      newChat: '1',
+    });
+    if (task.productId) {
+      params.set('productId', task.productId);
+    }
+    navigate(`/assistant?${params.toString()}`);
   };
 
   return (
@@ -179,7 +230,10 @@ export function ClientDetailPage() {
             variant="secondary"
             size="sm"
             icon={<CalendarPlus size={14} strokeWidth={2} aria-hidden="true" />}
-            onClick={handleCreateFollowUp}
+            onClick={() => {
+              setFeedback(null);
+              setFollowUpFormState({ mode: 'create' });
+            }}
           >
             Create follow-up
           </Button>
@@ -216,7 +270,9 @@ export function ClientDetailPage() {
               className={`detail-tab ${isActive ? 'detail-tab--active' : ''}`}
               onClick={() => setActiveTab(tab.id)}
             >
-              {tab.label}
+              {tab.id === 'follow-ups'
+                ? `Follow-ups (${pendingClientTasks.length})`
+                : tab.label}
             </button>
           );
         })}
@@ -231,7 +287,7 @@ export function ClientDetailPage() {
         {activeTab === 'overview' && (
           <ClientOverviewSection
             client={client}
-            tasks={clientTasks}
+            tasks={pendingClientTasks}
             onOpenAssessment={() => {
               setFeedback(null);
               setIsAssessmentOpen(true);
@@ -256,6 +312,117 @@ export function ClientDetailPage() {
               setGoalModalState({ mode: 'edit', goal });
             }}
           />
+        )}
+        {activeTab === 'follow-ups' && (
+          <div className="detail-stack">
+            <section className="card detail-card" aria-labelledby="client-pending-fu">
+              <div className="detail-card__header">
+                <div>
+                  <h3 id="client-pending-fu" className="card__title">
+                    Pending Follow-ups ({pendingClientTasks.length})
+                  </h3>
+                  <p className="card__subtitle">
+                    Tasks linked exclusively to {client.name}.
+                  </p>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus size={14} strokeWidth={2} aria-hidden="true" />}
+                  onClick={() => {
+                    setFeedback(null);
+                    setFollowUpFormState({ mode: 'create' });
+                  }}
+                >
+                  Create follow-up
+                </Button>
+              </div>
+
+              {pendingClientTasks.length === 0 ? (
+                <p className="empty-inline-note">No pending follow-ups for this client.</p>
+              ) : (
+                <ul className="item-list">
+                  {pendingClientTasks.map((task) => {
+                    const product = task.productId
+                      ? getProductById(task.productId)
+                      : undefined;
+                    return (
+                      <li key={task.id} className="item-row">
+                        <div className="item-row__content">
+                          <p className="item-row__title">{task.title}</p>
+                          <p className="item-row__subtitle">
+                            {FOLLOW_UP_CATEGORY_LABELS[task.category]}
+                            {product ? ` · ${product.name}` : ''} ·{' '}
+                            {task.computed.reason}
+                          </p>
+                        </div>
+                        <div className="item-row__aside">
+                          <span className="item-row__due tabular-nums">
+                            {task.computed.dueLabel}
+                          </span>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            <StatusBadge
+                              variant={task.computed.priority}
+                              label={task.computed.label}
+                            />
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setSelectedTaskId(task.id)}
+                            >
+                              Details
+                            </Button>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <section className="card detail-card" aria-labelledby="client-completed-fu">
+              <div className="detail-card__header">
+                <h3 id="client-completed-fu" className="card__title">
+                  Completed Follow-ups ({completedClientTasks.length})
+                </h3>
+              </div>
+
+              {completedClientTasks.length === 0 ? (
+                <p className="empty-inline-note">No completed follow-ups yet.</p>
+              ) : (
+                <ul className="item-list">
+                  {completedClientTasks.map((task) => {
+                    const computed = evaluateTaskPriority({
+                      dueDateIso: task.dueDateIso,
+                      isCompleted: true,
+                    });
+                    return (
+                      <li key={task.id} className="item-row">
+                        <div className="item-row__content">
+                          <p className="item-row__title">{task.title}</p>
+                          <p className="item-row__subtitle">
+                            {FOLLOW_UP_CATEGORY_LABELS[task.category]} · Due{' '}
+                            {computed.dueLabel}
+                          </p>
+                        </div>
+                        <div className="item-row__aside">
+                          <StatusBadge variant="verified" label="Completed" />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setSelectedTaskId(task.id)}
+                          >
+                            Details
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </div>
         )}
       </div>
 
@@ -282,6 +449,54 @@ export function ClientDetailPage() {
           initialGoal={goalModalState.goal}
           onSave={handleSaveGoal}
           onClose={() => setGoalModalState(null)}
+        />
+      )}
+
+      {followUpFormState && (
+        <FollowUpFormModal
+          mode={followUpFormState.mode}
+          initialTask={followUpFormState.task}
+          preselectedClientId={client.id}
+          onSave={handleSaveFollowUp}
+          onClose={() => setFollowUpFormState(null)}
+        />
+      )}
+
+      {selectedTask && (
+        <FollowUpDetailModal
+          task={selectedTask}
+          client={client}
+          onClose={() => setSelectedTaskId(null)}
+          onEdit={() => {
+            setFollowUpFormState({ mode: 'edit', task: selectedTask });
+            setSelectedTaskId(null);
+          }}
+          onComplete={(notes) => {
+            completeTask(selectedTask.id, notes);
+            setFeedback(`Marked "${selectedTask.title}" completed.`);
+          }}
+          onReopen={() => {
+            reopenTask(selectedTask.id);
+            setFeedback(`Reopened "${selectedTask.title}".`);
+          }}
+          onDelete={() => {
+            deleteTask(selectedTask.id);
+            setSelectedTaskId(null);
+            setFeedback(`Deleted "${selectedTask.title}".`);
+          }}
+          onDraftMessage={() => {
+            setDraftTaskId(selectedTask.id);
+            setSelectedTaskId(null);
+          }}
+          onAskAi={() => handleAskAiAboutTask(selectedTask)}
+        />
+      )}
+
+      {draftTask && (
+        <FollowUpDraftModal
+          task={draftTask}
+          client={client}
+          onClose={() => setDraftTaskId(null)}
         />
       )}
     </div>
