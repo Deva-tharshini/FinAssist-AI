@@ -15,7 +15,9 @@ import { getTotalPortfolioAcrossClients } from '../data/mockClients';
 import { useClients } from '../hooks/useClients';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { useFollowUps } from '../hooks/useFollowUps';
+import { useSafetyRecords } from '../hooks/useSafetyRecords';
 import { useWorkspace } from '../hooks/useWorkspace';
+import { computeSafetyMetrics } from '../services/safetyService';
 import { computeFollowUpMetrics } from '../services/taskPriorityService';
 import { getGreetingByHour } from '../utils/formatters';
 
@@ -23,6 +25,7 @@ export function DashboardPage() {
   const { agent } = useWorkspace();
   const { clients, status: clientsStatus } = useClients();
   const { tasks: followUpTasks, status: followUpsStatus } = useFollowUps();
+  const { records: safetyRecords, status: safetyStatus } = useSafetyRecords();
   const { state, setPreviewMode, reload } = useDashboardData();
   const greeting = getGreetingByHour(new Date().getHours());
   const firstName = agent.name.split(' ')[0] || agent.name;
@@ -30,9 +33,12 @@ export function DashboardPage() {
   const isLoading =
     state.status === 'loading' ||
     clientsStatus === 'loading' ||
-    followUpsStatus === 'loading';
+    followUpsStatus === 'loading' ||
+    safetyStatus === 'loading';
 
   const followUpMetrics = computeFollowUpMetrics(followUpTasks);
+  const safetyMetrics = computeSafetyMetrics(safetyRecords);
+  const safetyAlertsCount = safetyMetrics.reviewCount + safetyMetrics.blockCount;
   const pendingRenewalsCount = followUpTasks.filter(
     (t) =>
       t.status === 'pending' &&
@@ -113,8 +119,8 @@ export function DashboardPage() {
             />
             <MetricCard
               label="Safety Alerts"
-              value={state.data.metrics.safetyAlertsCount}
-              hint={`${state.data.safetySummary.blockedCount} blocked · ${state.data.safetySummary.needsReviewCount} review`}
+              value={safetyAlertsCount}
+              hint={`${safetyMetrics.blockCount} blocked · ${safetyMetrics.reviewCount} review`}
               icon={<ShieldCheck size={17} strokeWidth={1.85} />}
               tone="danger"
               to="/safety"
@@ -127,7 +133,10 @@ export function DashboardPage() {
           {/* Focused 2-Column Workspace: Upcoming Tasks (max 3) + Safety Overview */}
           <div className="dashboard-focus-grid">
             <FollowUpList tasks={followUpTasks} maxItems={3} />
-            <SafetyCenterPreview summary={state.data.safetySummary} />
+            <SafetyCenterPreview
+              metrics={safetyMetrics}
+              recentRecords={safetyRecords}
+            />
           </div>
         </div>
       )}

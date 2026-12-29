@@ -10,14 +10,20 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { getInstitutionById, getProductById } from '../../data/mockPartners';
+import { useSafetyRecords } from '../../hooks/useSafetyRecords';
+import { useWorkspace } from '../../hooks/useWorkspace';
 import {
   buildFollowUpDraft,
   checkFollowUpDraftSafety,
 } from '../../services/followUpService';
+import {
+  createClientSnapshot,
+  createProductSnapshot,
+} from '../../services/safetyService';
 import type { AssistantMessage, ChatLanguage } from '../../types/assistant';
 import type { ClientRecord } from '../../types/clients';
 import type { FollowUpTask } from '../../types/followUps';
-import { useWorkspace } from '../../hooks/useWorkspace';
 import { Button } from '../Button';
 import { DecisionPassportPanel } from '../DecisionPassportPanel';
 import { StatusBadge } from '../StatusBadge';
@@ -40,6 +46,7 @@ export function FollowUpDraftModal({
   onClose,
 }: FollowUpDraftModalProps) {
   const { agent } = useWorkspace();
+  const { recordAssessment } = useSafetyRecords();
 
   const initialChatLang: ChatLanguage | '' = isSupported(client.preferredLanguage)
     ? client.preferredLanguage
@@ -123,6 +130,19 @@ export function FollowUpDraftModal({
         task,
         client,
         language: selectedLanguage,
+      });
+      const product = task.productId ? getProductById(task.productId) : undefined;
+      const inst = product ? getInstitutionById(product.institutionId) : undefined;
+      // Store the EXACT submitted follow-up draft in Safety Center history
+      recordAssessment({
+        sourceModule: 'Follow-up Draft',
+        sourceRefId: task.id,
+        originalInput: `Follow-up draft for: ${task.title}`,
+        assessedSnapshot: draftText,
+        assessedTargetLabel: 'Submitted follow-up draft',
+        message: result,
+        clientSnapshot: createClientSnapshot(client),
+        productSnapshot: createProductSnapshot(product, inst?.name),
       });
       setSafetyResult(result);
       setIsSafetyStale(false);

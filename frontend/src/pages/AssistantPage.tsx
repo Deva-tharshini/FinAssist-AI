@@ -30,8 +30,13 @@ import {
   getProductById,
 } from '../data/mockPartners';
 import { useClients } from '../hooks/useClients';
+import { useSafetyRecords } from '../hooks/useSafetyRecords';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { mockAssistantService } from '../services/assistantService';
+import {
+  createClientSnapshot,
+  createProductSnapshot,
+} from '../services/safetyService';
 import type {
   AssistantMessage,
   AssistantMode,
@@ -58,6 +63,7 @@ function nowTimeLabel(): string {
 export function AssistantPage() {
   const { agent, preferences } = useWorkspace();
   const { clients, getClientById } = useClients();
+  const { recordAssessment } = useSafetyRecords();
   const [searchParams] = useSearchParams();
 
   const paramClientId = searchParams.get('clientId') ?? '';
@@ -415,6 +421,22 @@ export function AssistantPage() {
         clientContext: clientSnapshot,
         productContext: productSnapshot,
         signal: controller.signal,
+      });
+
+      // Record completed assessment once in shared read-only safety history
+      recordAssessment({
+        sourceModule: 'AI Assistant',
+        sourceRefId: targetConversationId,
+        originalInput: prompt,
+        assessedSnapshot: reply.content,
+        assessedTargetLabel: 'Generated mock response',
+        message: reply,
+        clientSnapshot:
+          mode === 'client' ? createClientSnapshot(selectedClient) : null,
+        productSnapshot: createProductSnapshot(
+          selectedProduct,
+          selectedProductInstitution?.name,
+        ),
       });
 
       setConversations((prev) =>

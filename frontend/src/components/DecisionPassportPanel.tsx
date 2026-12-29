@@ -3,16 +3,25 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Info,
   ShieldBan,
   ShieldCheck,
 } from 'lucide-react';
 import type { DecisionPassport } from '../types/assistant';
+import type { ClaimAssessmentRecord, EvidenceTraceItem } from '../types/safety';
+import { StatusBadge } from './StatusBadge';
 
 interface DecisionPassportPanelProps {
   passport: DecisionPassport;
   isExpanded: boolean;
   onToggle: () => void;
   id: string;
+  /** Optional claim-level records when viewing full Safety Center history */
+  claimAssessments?: ClaimAssessmentRecord[];
+  /** Optional structured evidence traceability entries */
+  evidenceItems?: EvidenceTraceItem[];
+  /** Hide toggle button when embedded permanently expanded inside detail modal */
+  alwaysOpen?: boolean;
 }
 
 function getOutcomeIcon(outcome: 'passed' | 'flagged' | 'blocked') {
@@ -51,29 +60,36 @@ export function DecisionPassportPanel({
   isExpanded,
   onToggle,
   id,
+  claimAssessments,
+  evidenceItems,
+  alwaysOpen = false,
 }: DecisionPassportPanelProps) {
+  const open = alwaysOpen || isExpanded;
+
   return (
     <div className="passport">
-      <button
-        type="button"
-        className="passport__toggle"
-        aria-expanded={isExpanded}
-        aria-controls={id}
-        onClick={onToggle}
-      >
-        <span className="passport__toggle-left">
-          <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
-          <span>Decision Passport (Mock Check)</span>
-        </span>
-        {isExpanded ? (
-          <ChevronUp size={16} strokeWidth={2} aria-hidden="true" />
-        ) : (
-          <ChevronDown size={16} strokeWidth={2} aria-hidden="true" />
-        )}
-      </button>
+      {!alwaysOpen && (
+        <button
+          type="button"
+          className="passport__toggle"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={onToggle}
+        >
+          <span className="passport__toggle-left">
+            <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+            <span>Decision Passport (Mock Check)</span>
+          </span>
+          {open ? (
+            <ChevronUp size={16} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={16} strokeWidth={2} aria-hidden="true" />
+          )}
+        </button>
+      )}
 
-      {isExpanded && (
-        <div id={id} className="passport__body">
+      {open && (
+        <div id={id} className="passport__body" style={alwaysOpen ? { borderTop: 'none' } : undefined}>
           <p className="passport__summary">{passport.verdictSummary}</p>
 
           {(passport.clientContextLabel ||
@@ -83,7 +99,7 @@ export function DecisionPassportPanel({
             <dl className="passport__kv-grid">
               {passport.decisionStatus && (
                 <div>
-                  <dt>Mock Status</dt>
+                  <dt>Mock Decision</dt>
                   <dd>{passport.decisionStatus}</dd>
                 </div>
               )}
@@ -119,6 +135,70 @@ export function DecisionPassportPanel({
               </li>
             ))}
           </ul>
+
+          {/* Claim-level verification section */}
+          <div className="passport__meta-row">
+            <span className="passport__meta-label">Claim-level verification</span>
+            {claimAssessments && claimAssessments.length > 0 ? (
+              <ul className="passport__claims-list">
+                {claimAssessments.map((claim) => (
+                  <li key={claim.id} className="passport__claim-card">
+                    <div className="passport__claim-head">
+                      <span className="passport__claim-text">{claim.claimText}</span>
+                      <StatusBadge
+                        variant={
+                          claim.status === 'Contradicted by evidence'
+                            ? 'blocked'
+                            : claim.status === 'Supported by evidence'
+                              ? 'verified'
+                              : 'needs_review'
+                        }
+                        label={claim.status}
+                      />
+                    </div>
+                    <p className="passport__check-note">{claim.reasoning}</p>
+                    {claim.isSyntheticUiExample && (
+                      <span className="passport__example-tag">
+                        Synthetic UI example — not produced by live verification
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="passport__empty-claim">
+                <Info size={13} strokeWidth={1.85} aria-hidden="true" />
+                <span>
+                  Independent claim-level verification is not available in the current demo.
+                </span>
+              </p>
+            )}
+          </div>
+
+          {/* Evidence Traceability */}
+          {evidenceItems && evidenceItems.length > 0 && (
+            <div className="passport__meta-row">
+              <span className="passport__meta-label">Evidence traceability</span>
+              <ul className="passport__evidence-list">
+                {evidenceItems.map((ev) => (
+                  <li key={ev.id} className="passport__evidence-item">
+                    <div className="passport__claim-head">
+                      <strong>{ev.title}</strong>
+                      <span className="service-tag">{ev.tier}</span>
+                    </div>
+                    <p className="passport__check-note">
+                      {ev.detail} · <em>{ev.verificationStatus}</em>
+                    </p>
+                    {ev.supportingExcerpt && (
+                      <blockquote className="passport__excerpt">
+                        {ev.supportingExcerpt}
+                      </blockquote>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {passport.relevantFields && passport.relevantFields.length > 0 && (
             <div className="passport__meta-row">

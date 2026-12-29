@@ -5,17 +5,24 @@ import {
   ShieldBan,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { SafetySummary } from '../types/domain';
+import type { SafetyAssessmentRecord, SafetyMetrics } from '../types/safety';
+import { StatusBadge } from './StatusBadge';
 
 interface SafetyCenterPreviewProps {
-  summary: SafetySummary;
+  metrics: SafetyMetrics;
+  recentRecords: SafetyAssessmentRecord[];
 }
 
 /**
- * Compact Financial Safety overview for the Dashboard.
- * Detailed firewall records and Decision Passports live in the Safety Center.
+ * Compact Financial Safety overview synced directly to SafetyRecordsProvider.
+ * Detailed Decision Passports live in the Safety Center.
  */
-export function SafetyCenterPreview({ summary }: SafetyCenterPreviewProps) {
+export function SafetyCenterPreview({
+  metrics,
+  recentRecords,
+}: SafetyCenterPreviewProps) {
+  const latest = recentRecords.slice(0, 2);
+
   return (
     <section className="card" aria-labelledby="safety-preview-heading">
       <div className="card__header">
@@ -24,7 +31,7 @@ export function SafetyCenterPreview({ summary }: SafetyCenterPreviewProps) {
             Financial Safety Overview
           </h2>
           <p className="card__subtitle">
-            Synthetic status counts · no live accuracy claims
+            Mock checks ({metrics.total} total) · no live accuracy claims
           </p>
         </div>
         <Link to="/safety" className="card__action-link">
@@ -37,7 +44,7 @@ export function SafetyCenterPreview({ summary }: SafetyCenterPreviewProps) {
         <div
           className="safety-summary-grid safety-summary-grid--compact"
           role="list"
-          aria-label="Synthetic safety status counts"
+          aria-label="Mock safety decision counts"
         >
           <div className="safety-stat-box" role="listitem">
             <span className="safety-stat-box__label">
@@ -47,10 +54,10 @@ export function SafetyCenterPreview({ summary }: SafetyCenterPreviewProps) {
                 color="var(--color-teal-dark)"
                 aria-hidden="true"
               />
-              <span>Verified</span>
+              <span>Allow (Mock)</span>
             </span>
             <span className="safety-stat-box__value tabular-nums">
-              {summary.verifiedCount}
+              {metrics.allowCount}
             </span>
           </div>
 
@@ -62,10 +69,10 @@ export function SafetyCenterPreview({ summary }: SafetyCenterPreviewProps) {
                 color="var(--color-amber-dark)"
                 aria-hidden="true"
               />
-              <span>Needs review</span>
+              <span>Review</span>
             </span>
             <span className="safety-stat-box__value tabular-nums">
-              {summary.needsReviewCount}
+              {metrics.reviewCount}
             </span>
           </div>
 
@@ -80,16 +87,29 @@ export function SafetyCenterPreview({ summary }: SafetyCenterPreviewProps) {
               <span>Blocked</span>
             </span>
             <span className="safety-stat-box__value tabular-nums">
-              {summary.blockedCount}
+              {metrics.blockCount}
             </span>
           </div>
         </div>
 
-        <p className="safety-compact-note">
-          {summary.blockedCount} blocked and {summary.needsReviewCount} flagged sample checks
-          await review. Open the Safety Center to inspect full Decision Passports and policy
-          reasons.
-        </p>
+        {latest.length > 0 && (
+          <ul className="safety-recent-mini">
+            {latest.map((rec) => (
+              <li key={rec.id}>
+                <Link
+                  to={`/safety?passportId=${encodeURIComponent(rec.passportId)}`}
+                  className="safety-recent-mini__row"
+                >
+                  <span className="safety-recent-mini__text">
+                    <strong className="tabular-nums">{rec.passportId}</strong> ·{' '}
+                    {rec.primaryConcern}
+                  </span>
+                  <StatusBadge variant={rec.decision} label={rec.decisionLabel} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );
