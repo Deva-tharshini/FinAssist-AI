@@ -1,8 +1,7 @@
 import json
-
-from pydantic import BaseModel, Field
 from typing import Literal
 
+from pydantic import BaseModel, Field
 from google.genai import types
 
 from backend.app.ai.gemini_client import (
@@ -17,7 +16,6 @@ from backend.app.ai.schemas import (
 )
 
 
-# Gemini's assessment before attaching verified evidence references
 class ClaimJudgment(BaseModel):
     claim_id: str
 
@@ -37,17 +35,17 @@ def assess_claims(
     evidence: list[dict]
 ) -> list[EvidenceAssessment]:
     """
-    Assess whether retrieved evidence supports each claim.
+    Assess factual claims using only retrieved evidence.
 
-    Gemini evaluates the evidence.
-    This function attaches references from the actual
-    retrieved evidence rather than trusting Gemini to
-    generate document references.
+    Gemini evaluates the claims.
+    Evidence references are attached using the original
+    retrieved evidence to prevent invented references.
     """
 
     if not claims:
         return []
 
+    # No evidence means no claim can be verified.
     if not evidence:
         return [
             EvidenceAssessment(
@@ -59,7 +57,13 @@ def assess_claims(
             for claim in claims
         ]
 
-    # Prepare and validate retrieved evidence
+    # Validate claims.
+    expected_ids = [claim.claim_id for claim in claims]
+
+    if len(expected_ids) != len(set(expected_ids)):
+        raise ValueError("Duplicate claim IDs were supplied.")
+
+    # Validate and index retrieved evidence.
     evidence_lookup = {}
 
     for item in evidence:
@@ -85,7 +89,7 @@ def assess_claims(
 
         evidence_lookup[evidence_id] = item
 
-    # Prepare input for Gemini
+    # Prepare Gemini input.
     assessment_input = {
         "claims": [
             claim.model_dump()
@@ -95,35 +99,66 @@ def assess_claims(
     }
 
     prompt = f"""
-    You are an evidence assessment component
-    for FinAssist AI.
+You are an evidence assessment component
+for FinAssist AI.
 
-    Your task is to evaluate each factual claim
-    using ONLY the supplied retrieved evidence.
+Your task is to evaluate every factual claim
+using ONLY the supplied retrieved evidence.
 
-    Assessment rules:
+ASSESSMENT RULES:
 
-    1. Use "supported" only when the evidence
-       supports the claim.
+1. Use "supported" only when the supplied evidence
+   clearly supports the claim.
 
-    2. Use "contradicted" when the evidence
-       directly conflicts with the claim.
+2. Use "contradicted" when reliable supplied evidence
+   directly conflicts with the claim.
 
-    3. Use "insufficient_evidence" when the
-       evidence does not establish the claim.
+3. Use "insufficient_evidence" when the evidence
+   does not establish whether the claim is true.
 
-    4. Do not use outside knowledge.
+4. Never use outside knowledge.
 
-    5. Do not invent evidence IDs.
+5. Never invent evidence IDs.
 
-    6. Include only evidence IDs that genuinely
-       support your assessment.
+6. Include only evidence IDs that are relevant
+   to the assessment.
 
-    7. Assess every supplied claim exactly once.
+7. Assess every supplied claim exactly once.
 
-    Input data:
-    {json.dumps(assessment_input, ensure_ascii=False, indent=2)}
-    """
+8. Carefully compare ALL supplied evidence passages
+   before deciding the assessment status.
+
+9. If two or more evidence passages provide
+   incompatible factual values for the same claim,
+   identify the conflict.
+
+10. Do not arbitrarily select one conflicting value.
+
+11. If the conflict cannot be resolved using
+    reliable source authority, applicable dates,
+    or policy versions, return
+    "insufficient_evidence".
+
+12. Explain the conflicting information and include
+    the relevant evidence IDs.
+
+13. A disagreement between sources must not be
+    treated as proof that either source is correct.
+
+14. Do not treat unrelated numbers or statements
+    as conflicting evidence.
+
+15. Do not assume that one source is more reliable
+    unless the supplied evidence establishes why.
+
+16. If evidence is incomplete, ambiguous, outdated,
+    or inconsistent, prefer "insufficient_evidence"
+    rather than making an unsupported conclusion.
+
+INPUT DATA:
+
+{json.dumps(assessment_input, ensure_ascii=False, indent=2)}
+"""
 
     client = get_gemini_client()
 
@@ -141,17 +176,29 @@ def assess_claims(
             "Gemini returned an empty evidence assessment."
         )
 
-    judgments = [
-        ClaimJudgment.model_validate(item)
-        for item in json.loads(response.text)
+    try:
+        raw_judgments = json.loads(response.text)
+
+        if not isinstance(raw_judgments, list):
+            raise ValueError(
+                "Gemini response must contain a JSON list."
+            )
+
+        judgments = [
+            ClaimJudgment.model_validate(item)
+            for item in raw_judgments
+        ]
+
+    except (json.JSONDecodeError, ValueError) as error:
+        raise RuntimeError(
+            f"Invalid Gemini assessment response: {error}"
+        ) from error
+
+    # Validate that every claim was assessed exactly once.
+    actual_ids = [
+        judgment.claim_id
+        for judgment in judgments
     ]
-
-    # Validate that Gemini assessed every claim exactly once
-    expected_ids = [claim.claim_id for claim in claims]
-    actual_ids = [item.claim_id for item in judgments]
-
-    if len(expected_ids) != len(set(expected_ids)):
-        raise ValueError("Duplicate claim IDs were supplied.")
 
     if (
         len(actual_ids) != len(set(actual_ids))
@@ -162,7 +209,7 @@ def assess_claims(
             "for every supplied claim."
         )
 
-    # Attach references using the original retrieved evidence
+    # Attach references from the original evidence.
     final_assessments = []
 
     for judgment in judgments:

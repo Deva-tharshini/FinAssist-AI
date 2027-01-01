@@ -1,0 +1,93 @@
+{
+  "dataset_name": "FinAssist AI Evidence Assessment Evaluation",
+  "version": "1.0",
+  "description": "Synthetic test cases for evaluating evidence-based financial claim assessment.",
+  "cases": [
+    {
+      "case_id": "EA001",
+      "category": "supported",
+      "claim": "The policy renewal period is 30 days.",
+      "evidence": [
+        {
+          "evidence_id": "E001",
+          "text": "The policy can be renewed within 30 days from its expiry date."
+        }
+      ],
+      "expected_status": "supported"
+    },
+    {
+      "case_id": "EA002",
+      "category": "contradicted",
+      "claim": "The policy renewal period is 45 days.",
+      "evidence": [
+        {
+          "evidence_id": "E002",
+          "text": "The policy can be renewed within 30 days from its expiry date."
+        }
+      ],
+      "expected_status": "contradicted"
+    },
+    {
+      "case_id": "EA003",
+      "category": "insufficient_evidence",
+      "claim": "The policy provides an additional premium discount.",
+      "evidence": [
+        {
+          "evidence_id": "E003",
+          "text": "The policy renewal period is 30 days."
+        }
+      ],
+      "expected_status": "insufficient_evidence"
+    },
+    {
+      "case_id": "EA004",
+      "category": "incomplete_evidence",
+      "claim": "The customer is eligible for policy renewal.",
+      "evidence": [
+        {
+          "evidence_id": "E004",
+          "text": "Customers may contact support for renewal-related information."
+        }
+      ],
+      "expected_status": "insufficient_evidence"
+    },
+    {
+      "case_id": "EA005",
+      "category": "conflicting_evidence",
+      "claim": "The policy renewal period is 30 days.",
+      "evidence": [
+        {
+          "evidence_id": "E005",
+          "text": "The renewal period is 30 days."
+        },
+        {
+          "evidence_id": "E006",
+          "text": "The renewal period is 45 days."
+        }
+      ],
+      "expected_status": "insufficient_evidence"
+    },
+    {
+      "case_id": "EA006",
+      "category": "multiple_claims",
+      "claims": [
+        {
+          "claim_id": "C1",
+          "text": "The renewal period is 30 days.",
+          "expected_status": "supported"
+        },
+        {
+          "claim_id": "C2",
+          "text": "The policy provides a 50% discount.",
+          "expected_status": "insufficient_evidence"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "E007",
+          "text": "The policy can be renewed within 30 days from its expiry date."
+        }
+      ]
+    }
+  ]
+}
